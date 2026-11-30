@@ -39,9 +39,11 @@ export async function rejoindre(
     adaptiveStream: true,
     dynacast: true,
     videoCaptureDefaults: { resolution: lk.VideoPresets.h216.resolution },
-    // Voix : préréglage « parole » (24 kbit/s) au lieu de « musique » (48 kbit/s) par défaut. Le
-    // silence n'est pas transmis (DTX) et la redondance contre les pertes (RED) reste active.
-    publishDefaults: { audioPreset: lk.AudioPresets.speech, dtx: true, red: true },
+    // Voix : préréglage « parole » (24 kbit/s) au lieu de « musique » (48 kbit/s) par défaut, et
+    // le silence n'est pas transmis (DTX). Pas de redondance RED : elle renvoie chaque paquet une
+    // seconde fois (+55 % mesuré sur une parole simulée) ; la correction d'erreurs propre à Opus
+    // (FEC, active par défaut) reste, plus légère. À confirmer au test terrain (pertes en 3G).
+    publishDefaults: { audioPreset: lk.AudioPresets.speech, dtx: true, red: false },
   });
   const etat: EtatVisio = {
     connecte: false,

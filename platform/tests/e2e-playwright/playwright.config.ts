@@ -8,6 +8,7 @@
 // MOBILE_MONEY_WEBHOOK_SIGNING_SECRET), et un S3 de test (MBOLO_TEST_S3_*).
 import { defineConfig } from '@playwright/test';
 import { defineBddConfig } from 'playwright-bdd';
+import { ecrireParoleFictive } from './son-fictif.js';
 import {
   EMETTEUR,
   FHIR_URL,
@@ -53,9 +54,15 @@ export default defineConfig({
     trace: 'off',
     video: 'off',
     screenshot: 'off',
-    // Micro et caméra simulés pour la visioconsultation (aucun média réel).
+    // Micro et caméra simulés pour la visioconsultation (aucun média réel). Le micro lit un fichier
+    // son connu, une parole simulée avec des pauses (son-fictif.ts), pour que la mesure de la
+    // consommation ne dépende pas du bip par défaut de Chrome.
     launchOptions: {
-      args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+      args: [
+        '--use-fake-ui-for-media-stream',
+        '--use-fake-device-for-media-stream',
+        `--use-file-for-fake-audio-capture=${ecrireParoleFictive()}`,
+      ],
     },
   },
   webServer: [

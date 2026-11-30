@@ -14,7 +14,7 @@ Les tests de bout en bout mesurent la plateforme sur un **réseau simulé par Ch
 | T1 | Première ouverture de l'application patient | ≈ 4,5 s ; 15,9 Ko | 8 s ; 30 Ko | Temps jusqu'au bouton « Se connecter » ; données consommées |
 | T2 | Première ouverture de la page de connexion | ≈ 5 s ; 23 Ko | 8 s ; 30 Ko | Temps jusqu'au bouton « Connexion » ; données |
 | T3 | Consultation vidéo de 10 min | ≈ 1,9 Mo/min (≈ 19 Mo) | 2,5 Mo/min | Consultation établie ou non ; délai avant connexion ; Mo consommés ; qualité perçue (1 à 5) ; repli audio automatique |
-| T4 | Consultation en audio seulement (bouton) | ≈ 300 Ko/min (≈ 3 Mo) | 350 Ko/min | Mo consommés ; qualité de la voix (1 à 5) |
+| T4 | Consultation en audio seulement (bouton) | ≈ 355 Ko/min (≈ 3,5 Mo) | 450 Ko/min | Mo consommés ; qualité de la voix (1 à 5) |
 | T5 | Téléphone en **économie de données** | consultation commencée en audio seulement | — | La consultation commence-t-elle en audio sur ce téléphone ? (voir § 6) |
 | T6 | Réseau coupé (mode avion) puis saturé (zone blanche, ascenseur) | « Pas de réseau » < 5 s ; « Le réseau est trop lent » < 30 s | idem | Message affiché et délai ; aucune attente sans fin |
 | T7 | Paiement simulé : validation sur l'écran de l'opérateur (≈ 3 min hors de l'application), puis retour | une requête à la fois ; vérification dès le retour | — | Confirmation affichée au retour ; données consommées pendant l'attente |
