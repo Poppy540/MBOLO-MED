@@ -144,27 +144,45 @@ export async function suivreConnexionsWebRtc(contexte: BrowserContext): Promise<
   });
 }
 
+interface Octets {
+  /** Total du transport (envoi et réception, en-têtes compris) : c'est ce qui est mesuré. */
+  total: number;
+  /** Détail par flux (ex. `envoi audio`, `réception vidéo`), pour expliquer un dépassement. */
+  detail: Record<string, number>;
+}
+
 /** Octets envoyés et reçus jusqu'ici par toutes les connexions WebRTC de la page. */
-async function octetsWebRtc(page: Page): Promise<number> {
+async function octetsWebRtc(page: Page): Promise<Octets> {
   return page.evaluate(async () => {
     const pairs = (window as unknown as { __mboloPairs?: RTCPeerConnection[] }).__mboloPairs ?? [];
     let total = 0;
+    const detail: Record<string, number> = {};
+    const ajouter = (cle: string, n: number) => (detail[cle] = (detail[cle] ?? 0) + n);
     for (const pc of pairs) {
       const stats = await pc.getStats();
-      stats.forEach((r: { type: string; bytesSent?: number; bytesReceived?: number }) => {
-        if (r.type === 'transport') total += (r.bytesSent ?? 0) + (r.bytesReceived ?? 0);
-      });
+      stats.forEach(
+        (r: { type: string; kind?: string; bytesSent?: number; bytesReceived?: number }) => {
+          if (r.type === 'transport') total += (r.bytesSent ?? 0) + (r.bytesReceived ?? 0);
+          if (r.type === 'outbound-rtp') ajouter(`envoi ${r.kind ?? '?'}`, r.bytesSent ?? 0);
+          if (r.type === 'inbound-rtp') ajouter(`réception ${r.kind ?? '?'}`, r.bytesReceived ?? 0);
+        },
+      );
     }
-    return total;
+    return { total, detail };
   });
 }
 
 /** Consommation mesurée sur 15 s (après 5 s de stabilisation), ramenée à la minute. */
-async function koParMinute(page: Page): Promise<number> {
+async function koParMinute(page: Page): Promise<{ ko: number; detail: string }> {
+  const parMinute = (octets: number) => octets / 1024 / 0.25;
   await page.waitForTimeout(5_000);
   const avant = await octetsWebRtc(page);
   await page.waitForTimeout(15_000);
-  return ((await octetsWebRtc(page)) - avant) / 1024 / 0.25;
+  const apres = await octetsWebRtc(page);
+  const detail = Object.entries(apres.detail)
+    .map(([cle, n]) => `${cle} ${parMinute(n - (avant.detail[cle] ?? 0)).toFixed(0)}`)
+    .join(', ');
+  return { ko: parMinute(apres.total - avant.total), detail };
 }
 
 Then(
@@ -172,9 +190,10 @@ Then(
   async ({ monde }, mode: string, plafond: number) => {
     const page = monde.visio.get('application patient')?.page;
     if (!page) throw new Error('L’application patient n’est pas ouverte dans ce scénario.');
-    const ko = await koParMinute(page);
-    expect(ko, `${mode} : ${ko.toFixed(0)} Ko par minute (envoi et réception)`).toBeLessThan(
-      plafond,
-    );
+    const { ko, detail } = await koParMinute(page);
+    expect(
+      ko,
+      `${mode} : ${ko.toFixed(0)} Ko par minute (envoi et réception ; par flux : ${detail})`,
+    ).toBeLessThan(plafond);
   },
 );
