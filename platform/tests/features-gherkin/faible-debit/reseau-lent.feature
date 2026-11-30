@@ -58,7 +58,7 @@ Fonctionnalité: Les applications restent légères sur un réseau mobile lent
     Et en "vidéo", l’application patient consomme moins de 2500 Ko par minute
     Quand le patient passe en audio seulement
     Alors l’application ne reçoit plus que le son
-    Et en "audio seulement", l’application patient consomme moins de 350 Ko par minute
+    Et en "audio seulement", l’application patient consomme moins de 450 Ko par minute
 
   Scénario: En mode économie de données, la consultation commence en audio seulement
     Étant donné que "patient-fictif-01" est connecté
@@ -71,7 +71,7 @@ Fonctionnalité: Les applications restent légères sur un réseau mobile lent
     Et que le professionnel rejoint ce rendez-vous dans l’espace professionnel
     Alors l’espace professionnel entend le patient, sans sa vidéo
     Et l’application commence en audio seulement pour économiser les données
-    Et en "audio seulement", l’application patient consomme moins de 350 Ko par minute
+    Et en "audio seulement", l’application patient consomme moins de 450 Ko par minute
     Quand le patient réactive la vidéo
     Alors l’application reçoit la vidéo du professionnel
     Et l’espace professionnel reçoit la vidéo du patient

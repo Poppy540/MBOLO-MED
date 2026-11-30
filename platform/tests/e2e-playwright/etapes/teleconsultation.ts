@@ -229,7 +229,12 @@ When(
     );
     expect(monde.reponse?.statut).toBe(200);
     expect(monde.reponse?.corps['url']).toBe(WEBRTC_URL);
-    const contexte = await browser.newContext({ permissions: ['microphone', 'camera'] });
+    // Une page servie par `route.fulfill` n'a pas d'adresse réseau : Chrome (Local Network Access,
+    // Chromium 158 et suivants) la traite comme publique et bloque ses appels vers 127.0.0.1
+    // (« Failed to fetch » à la connexion LiveKit) sans la permission `local-network-access`.
+    const contexte = await browser.newContext({
+      permissions: ['microphone', 'camera', 'local-network-access'],
+    });
     const page = await contexte.newPage();
     await page.route(`${ORIGINE}/**`, (route) =>
       route.request().url().endsWith('/livekit-client.umd.js')
