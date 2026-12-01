@@ -25,6 +25,7 @@ export const fr = {
   'menu.pertes': 'Numéros perdus',
   'menu.remboursements': 'Remboursements',
   'menu.assistance': 'Assistance',
+  'menu.securite': 'Sécurité',
   'consultation.autre': 'Patient',
 
   // Rendez-vous

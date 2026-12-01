@@ -66,7 +66,7 @@ Destinataires par type d'alerte et délais d'escalade : [ADR-0016](../architectu
 - plus aucun accès accordé à ce compte dans les traces du dossier (`AuditEvent`) après l'heure de coupure + 5 minutes ;
 - la fin des alertes `LecturesDossiersEnSerie` et `AccesRefusesEnRafale` pour ce compte.
 
-**Établir ce que le compte a obtenu** : le responsable sécurité liste toutes les traces du compte depuis le début de la période suspecte avec `GET /securite/traces-compte?sujet=…&depuis=…` du service `identite` (rôle `responsable-securite`, 30 jours au plus). La réponse distingue les accès refusés (rien de lu), les accès accordés et les bris de glace, et donne la liste des dossiers obtenus (`dossiersAccordes`). La recherche sert aussi à la vérification ci-dessus (plus aucun accès accordé après la coupure) et à l'évaluation de la notification. Elle est elle-même journalisée.
+**Établir ce que le compte a obtenu** : le responsable sécurité liste toutes les traces du compte depuis le début de la période suspecte dans l'écran « Sécurité » de l'espace professionnel (section « Traces d'un compte » : identifiant Keycloak du compte, depuis 1 h, 24 h, 7 jours ou 30 jours), ou avec `GET /securite/traces-compte?sujet=…&depuis=…` du service `identite` (rôle `responsable-securite`, 30 jours au plus). La réponse distingue les accès refusés (rien de lu), les accès accordés et les bris de glace, et donne la liste des dossiers obtenus (`dossiersAccordes`). La recherche sert aussi à la vérification ci-dessus (plus aucun accès accordé après la coupure) et à l'évaluation de la notification. Elle est elle-même journalisée.
 
 **Ne jamais** :
 
@@ -97,8 +97,8 @@ Destinataires par type d'alerte et délais d'escalade : [ADR-0016](../architectu
 
 **Le responsable sécurité** (rôle `responsable-securite`, double authentification) :
 
-1. Ouvre la liste des contestations (`GET /securite/contestations`) : date, dossier, et pour l'accès contesté le compte qui l'a demandé, ses rôles, la décision, le motif et s'il s'agissait d'un accès d'urgence.
-2. Lit les traces de ce compte depuis quelques jours (`GET /securite/traces-compte`).
+1. Ouvre la liste des contestations dans l'écran « Sécurité » de l'espace professionnel (ou `GET /securite/contestations`) : date, dossier, et pour l'accès contesté le compte qui l'a demandé, ses rôles, la décision, le motif et s'il s'agissait d'un accès d'urgence.
+2. Lit les traces de ce compte depuis quelques jours : bouton « Voir les traces de ce compte » sous la contestation (ou `GET /securite/traces-compte`).
 3. Décide : accès expliqué (rendez-vous, urgence revue par `revue-acces`), ou compte suspect → procédure « couper un compte compromis » ci-dessus, puis évaluation de la notification.
 4. Fait répondre au patient par l'équipe d'assistance, par un canal connu, sans citer le nom d'un professionnel avant la fin de l'examen.
 

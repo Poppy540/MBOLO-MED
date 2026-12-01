@@ -13,6 +13,8 @@ export const CONFIG = {
   apiDocuments: '/api/documents',
   /** Remboursements à valider (ADR-0017), rôle validation-remboursement. */
   apiPaiement: '/api/paiement',
+  /** Plan d'incident (contestations, traces d'un compte), rôle responsable-securite. */
+  apiIdentite: '/api/identite',
   /** Retrait des proches d'un patient à sa demande (ADR-0019), rôle assistance-patient. */
   apiInvitations: '/api/invitations',
   /** Nom de l'assurance maladie nationale du pays déployé (Gabon : CNAMGS). */

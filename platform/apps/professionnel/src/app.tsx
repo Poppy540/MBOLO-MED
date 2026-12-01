@@ -51,6 +51,7 @@ type Ecran =
   | { nom: 'pertes' }
   | { nom: 'remboursements' }
   | { nom: 'assistance' }
+  | { nom: 'securite' }
   | { nom: 'candidature' }
   | { nom: 'verifications-pro' };
 
@@ -64,6 +65,8 @@ const estVerificateur = () => roles().includes('verification-identite');
 const estVerificateurPro = () => roles().includes('verification-professionnels');
 const estValideur = () => roles().includes('validation-remboursement');
 const estAssistant = () => roles().includes('assistance-patient');
+/** Plan d'incident : contestations et traces d'un compte. */
+const estSecurite = () => roles().includes('responsable-securite');
 const estSoignant = () => roles().some((r) => r === 'professionnel' || r === 'infirmier');
 /** Compte d'attente d'un professionnel invité (ADR-0026) : son dossier seulement, aucun patient. */
 const estCandidat = () => roles().includes('professionnel-candidat') && !estSoignant();
@@ -94,7 +97,9 @@ export function App() {
                       ? { nom: 'remboursements' }
                       : estAssistant()
                         ? { nom: 'assistance' }
-                        : { nom: 'rendez-vous' },
+                        : estSecurite()
+                          ? { nom: 'securite' }
+                          : { nom: 'rendez-vous' },
           );
         }
       })
@@ -139,13 +144,15 @@ export function App() {
           ecran.nom === 'verifications-pro' ||
           ecran.nom === 'pertes' ||
           ecran.nom === 'remboursements' ||
-          ecran.nom === 'assistance') && (
+          ecran.nom === 'assistance' ||
+          ecran.nom === 'securite') && (
           <nav class="actions">
             {(estSoignant() ||
               (!estVerificateur() &&
                 !estVerificateurPro() &&
                 !estValideur() &&
-                !estAssistant())) && (
+                !estAssistant() &&
+                !estSecurite())) && (
               <>
                 <button
                   class={ecran.nom === 'rendez-vous' ? 'principal' : ''}
@@ -201,6 +208,14 @@ export function App() {
                 <span aria-hidden="true">🛟</span> {t('menu.assistance')}
               </button>
             )}
+            {estSecurite() && (
+              <button
+                class={ecran.nom === 'securite' ? 'principal' : ''}
+                onClick={() => allerA({ nom: 'securite' })}
+              >
+                <span aria-hidden="true">🛡️</span> {t('menu.securite')}
+              </button>
+            )}
           </nav>
         )}
       {message && (
@@ -242,6 +257,8 @@ export function App() {
         <EcranRemboursements signaler={(m) => setMessage(m)} />
       ) : ecran.nom === 'assistance' ? (
         <EcranAssistance signaler={(m) => setMessage(m)} />
+      ) : ecran.nom === 'securite' ? (
+        <EcranSecurite signaler={(m) => setMessage(m)} />
       ) : ecran.nom === 'verifications-pro' ? (
         <EcranVerificationsPro signaler={(m) => setMessage(m)} />
       ) : ecran.nom === 'candidature' ? (
@@ -322,6 +339,26 @@ function EcranAssistance(p: { signaler: (m?: string) => void }) {
   }, []);
   return Ecran && jeton ? (
     <Ecran jeton={jeton} signaler={p.signaler} />
+  ) : (
+    <p aria-live="polite">{t('commun.chargement')}</p>
+  );
+}
+
+/** Plan d'incident : contestations et traces d'un compte ; écran chargé à la demande. */
+function EcranSecurite(p: { signaler: (m?: string) => void }) {
+  type Props = {
+    jeton: string;
+    quand: (iso: string) => string;
+    signaler: (m?: string) => void;
+  };
+  const [Ecran, setEcran] = useState<ComponentType<Props>>();
+  useEffect(() => {
+    import('./securite.js')
+      .then((m) => setEcran(() => m.Securite))
+      .catch(() => p.signaler(t('commun.pasDeReseau')));
+  }, []);
+  return Ecran && jeton ? (
+    <Ecran jeton={jeton} quand={quand} signaler={p.signaler} />
   ) : (
     <p aria-live="polite">{t('commun.chargement')}</p>
   );
