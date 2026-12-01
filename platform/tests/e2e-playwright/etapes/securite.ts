@@ -12,7 +12,7 @@ import {
   PAIEMENT_URL,
   TELECONSULTATION_URL,
 } from '../configuration.js';
-import { Then } from './fixtures.js';
+import { Then, When, revendications, saisirIdentifiants, type Monde } from './fixtures.js';
 
 const SERVICES: Record<string, string> = {
   consultation: CONSULTATION_URL,
@@ -72,5 +72,61 @@ Then(
     expect(csp).toContain("object-src 'none'");
     expect(violations).toEqual([]);
     await contexte.close();
+  },
+);
+
+// ── Écran « Sécurité » de l'espace professionnel (plan d'incident, E3 et E4) ──────────────────
+
+const PRO = 'espace professionnel';
+const ecranPro = (monde: Monde) => {
+  const p = monde.visio.get(PRO)?.page;
+  if (!p) throw new Error('L’espace professionnel n’est pas ouvert dans ce scénario.');
+  return p;
+};
+
+When(
+  '{string} ouvre l’écran sécurité de l’espace professionnel',
+  async ({ monde, browser }: { monde: Monde; browser: Browser }, identifiant: string) => {
+    const contexte = await browser.newContext();
+    const p = await contexte.newPage();
+    monde.visio.set(PRO, { contexte, page: p });
+    await p.goto(`${APP_PRO_URL}/`);
+    await p.getByRole('button', { name: 'Se connecter' }).click();
+    await saisirIdentifiants(p, identifiant, true);
+    // Le responsable sécurité arrive directement sur son écran, sans menu de soignant.
+    await expect(p.getByRole('heading', { name: 'Sécurité', level: 2 })).toBeVisible();
+    await expect(p.getByRole('button', { name: /Rendez-vous/ })).toHaveCount(0);
+  },
+);
+
+Then(
+  'l’écran sécurité montre la contestation de cet accès, avec le compte de {string}',
+  async ({ monde }, identifiant: string) => {
+    const sujet = String(revendications(monde.jetons.get(identifiant) ?? '')['sub'] ?? '');
+    const ligne = ecranPro(monde).locator(`li[data-trace="${monde.traceId ?? ''}"]`);
+    await expect(ligne).toContainText(`Compte : ${sujet}`);
+    await expect(ligne).toContainText('Accordé en urgence');
+    await expect(ligne).toContainText('professionnel');
+  },
+);
+
+When('le responsable sécurité affiche les traces du compte de cet accès', async ({ monde }) => {
+  await ecranPro(monde)
+    .locator(`li[data-trace="${monde.traceId ?? ''}"]`)
+    .getByRole('button', { name: 'Voir les traces de ce compte' })
+    .click();
+});
+
+Then(
+  'l’écran sécurité indique que le dossier {string} a été obtenu par ce compte',
+  async ({ monde }, dossier: string) => {
+    const p = ecranPro(monde);
+    await expect(p.getByRole('status')).toContainText(dossier);
+    await expect(
+      p
+        .getByRole('list', { name: 'Traces du compte' })
+        .locator('li[data-type="bris-de-glace"]', { hasText: `Patient/${dossier}` })
+        .first(),
+    ).toContainText('Accordé');
   },
 );

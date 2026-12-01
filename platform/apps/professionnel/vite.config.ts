@@ -1,6 +1,6 @@
 // Espace professionnel (PWA faible débit). Port 5181 : les ports 5173 et 5174 servent de faux
 // retours de connexion aux tests e2e. APIs servies sous /api/teleconsultation, /api/consultation, /api/documents, /api/paiement
-// et /api/invitations (même origine).
+// /api/invitations et /api/identite (même origine).
 import preact from '@preact/preset-vite';
 import { defineConfig, type Plugin } from 'vite';
 // Chemin relatif : la configuration Vite est compilée avec lui (pas d'import TypeScript par Node).
@@ -31,6 +31,8 @@ const documents = process.env['DOCUMENTS_URL'] ?? 'http://127.0.0.1:3007';
 const paiement = process.env['PAIEMENT_URL'] ?? 'http://127.0.0.1:3008';
 // Retrait des proches par l'équipe d'assistance (ADR-0019).
 const invitations = process.env['INVITATIONS_URL'] ?? 'http://127.0.0.1:3006';
+// Plan d'incident : contestations et traces d'un compte (responsable sécurité).
+const identite = process.env['IDENTITE_URL'] ?? 'http://127.0.0.1:3001';
 const relais = (prefixe: string, cible: string) => ({
   target: cible,
   changeOrigin: true,
@@ -43,6 +45,7 @@ const proxy = {
   '/api/documents': relais('/api/documents', documents),
   '/api/paiement': relais('/api/paiement', paiement),
   '/api/invitations': relais('/api/invitations', invitations),
+  '/api/identite': relais('/api/identite', identite),
 };
 
 export default defineConfig({
