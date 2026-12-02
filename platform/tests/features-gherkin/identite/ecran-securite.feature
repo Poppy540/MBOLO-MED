@@ -19,3 +19,27 @@ Fonctionnalité: Écran « Sécurité » de l'espace professionnel
     Quand le responsable sécurité affiche les traces du compte de cet accès
     Alors l’écran sécurité indique que le dossier "pat-fictif-001" a été obtenu par ce compte
     Et l’écran de l’"espace professionnel" respecte les règles d’accessibilité
+
+  Scénario: Le responsable sécurité retire un compte d'une téléconsultation depuis l'écran
+    Étant donné que "patient-fictif-01" est connecté
+    Et que "medecin-fictif-01" est connecté
+    Quand "patient-fictif-01" demande un rendez-vous vidéo avec "prac-fictif-001" maintenant
+    Alors le rendez-vous est enregistré
+    Quand "patient-fictif-01" rejoint la téléconsultation
+    Et que "medecin-fictif-01" rejoint la téléconsultation
+    Alors "patient-fictif-01" entend "Professionnel de santé"
+    Quand "securite-fictif-01" ouvre l’écran sécurité de l’espace professionnel
+    Et que le responsable sécurité retire le compte de "medecin-fictif-01" des téléconsultations depuis l’écran
+    Alors l’écran sécurité confirme le retrait du compte d’au moins une téléconsultation
+    Et "patient-fictif-01" n'entend plus personne
+
+  Scénario: Le responsable sécurité coupe puis rétablit le compte d'un professionnel depuis l'écran
+    Étant donné que "patient-fictif-01" est connecté
+    Quand "securite-fictif-01" ouvre l’écran sécurité de l’espace professionnel
+    Et que le responsable sécurité coupe le compte du professionnel "prac-fictif-002" depuis l’écran
+    Alors l’écran sécurité affiche "Compte coupé : le professionnel est retiré de l’annuaire et ses rendez-vous à venir sont à reprendre par l’équipe d’assistance."
+    Et l’annuaire de "patient-fictif-01" montre "prac-fictif-001" et pas "prac-fictif-002"
+    Et l’écran de l’"espace professionnel" respecte les règles d’accessibilité
+    Quand le responsable sécurité rétablit le compte du professionnel "prac-fictif-002" depuis l’écran
+    Alors l’écran sécurité affiche "Compte rétabli : le professionnel revient dans l’annuaire."
+    Et l’annuaire de "patient-fictif-01" montre "prac-fictif-002" et pas "prac-fictif-candidat"

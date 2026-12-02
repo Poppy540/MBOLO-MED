@@ -49,8 +49,8 @@ Destinataires par type d'alerte et délais d'escalade : [ADR-0016](../architectu
 1. **Désactiver le compte** (« Enabled » sur off) : plus aucune connexion ni aucun renouvellement de jeton.
 2. **Fermer toutes ses sessions** (onglet « Sessions », « Sign out ») : les jetons de rafraîchissement sont révoqués.
 3. **Supprimer son code de double authentification** (onglet « Credentials ») : le code volé ne servira plus, même après réactivation.
-4. **Retirer le compte des téléconsultations en cours** : `POST /securite/retrait-salles` du service `teleconsultation` (voir ci-dessous).
-5. **Pour un professionnel, marquer le compte « coupé »** : `POST /securite/professionnels/:practitionerId/compte-coupe` du service `teleconsultation` (rôle `responsable-securite`). Le professionnel disparaît de l'annuaire, ne reçoit plus de réservation, et ses rendez-vous à venir passent dans « Rendez-vous à reprendre » de l'équipe d'assistance.
+4. **Retirer le compte des téléconsultations en cours** : écran « Sécurité » de l'espace professionnel (« Retirer des téléconsultations en cours ») ou `POST /securite/retrait-salles` du service `teleconsultation` (voir ci-dessous).
+5. **Pour un professionnel, marquer le compte « coupé »** : écran « Sécurité » (fiche du professionnel, attribut `practitioner_id` du compte dans Keycloak) ou `POST /securite/professionnels/:practitionerId/compte-coupe` du service `teleconsultation` (rôle `responsable-securite`). Le professionnel disparaît de l'annuaire, ne reçoit plus de réservation, et ses rendez-vous à venir passent dans « Rendez-vous à reprendre » de l'équipe d'assistance.
 6. Noter l'heure exacte de chaque geste dans le journal d'incident (`control-room/incidents/INC-AAAA-NNN.md`, voir le skill `reponse-incident`).
 
 **Ce que la coupure ne fait pas encore** (à connaître, à surveiller) :
@@ -78,7 +78,7 @@ Destinataires par type d'alerte et délais d'escalade : [ADR-0016](../architectu
 
 1. Joindre le titulaire par un canal déjà connu et confirmer son identité. Pour un professionnel, appeler l'équipe `verification-professionnels`, qui a vérifié son identité.
 2. Lui imposer un nouveau mot de passe temporaire et une nouvelle double authentification (actions requises « Update Password » et « Configure OTP »).
-3. Réactiver le compte et, pour un professionnel, lever la marque (`POST /securite/professionnels/:practitionerId/retablissement` : passée inactive et datée, jamais supprimée), puis noter l'heure et la décision dans le journal d'incident.
+3. Réactiver le compte et, pour un professionnel, lever la marque (« Rétablir le compte » dans l'écran « Sécurité », ou `POST /securite/professionnels/:practitionerId/retablissement` : passée inactive et datée, jamais supprimée), puis noter l'heure et la décision dans le journal d'incident.
 4. Revoir avec lui les accès faits pendant la période suspecte : ils alimentent l'évaluation de la notification (étape 5 des étapes ci-dessus).
 
 **Compte d'un patient** : même coupure. Le rétablissement passe ensuite par la récupération du compte avec l'équipe `assistance-patient` (ADR-0021) : code remis après rappel au numéro du dossier, autres sessions fermées, SMS d'alerte.
