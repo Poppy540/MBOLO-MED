@@ -130,3 +130,44 @@ Then(
     ).toContainText('Accordé');
   },
 );
+
+When(
+  'le responsable sécurité retire le compte de {string} des téléconsultations depuis l’écran',
+  async ({ monde }, identifiant: string) => {
+    const sujet = String(revendications(monde.jetons.get(identifiant) ?? '')['sub'] ?? '');
+    const p = ecranPro(monde);
+    await p.locator('input[name="compte-retrait"]').fill(sujet);
+    await p.getByRole('button', { name: 'Retirer des téléconsultations en cours' }).click();
+    // Deux clics : on choisit, puis on confirme.
+    await p.getByRole('button', { name: 'Confirmer' }).click();
+  },
+);
+
+Then(
+  'l’écran sécurité confirme le retrait du compte d’au moins une téléconsultation',
+  async ({ monde }) => {
+    // Un scénario précédent peut laisser le même compte dans une autre salle : au moins une.
+    await expect(ecranPro(monde).getByRole('alert')).toHaveText(
+      /^Compte retiré de [1-9]\d* téléconsultations? en cours\.$/,
+    );
+  },
+);
+
+for (const [verbe, bouton] of [
+  ['coupe', 'Marquer le compte « coupé »'],
+  ['rétablit', 'Rétablir le compte'],
+] as const) {
+  When(
+    `le responsable sécurité ${verbe} le compte du professionnel {string} depuis l’écran`,
+    async ({ monde }, praticien: string) => {
+      const p = ecranPro(monde);
+      await p.locator('input[name="fiche"]').fill(praticien);
+      await p.getByRole('button', { name: bouton }).click();
+      await p.getByRole('button', { name: 'Confirmer' }).click();
+    },
+  );
+}
+
+Then('l’écran sécurité affiche {string}', async ({ monde }, texte: string) => {
+  await expect(ecranPro(monde).getByRole('alert')).toHaveText(texte);
+});
