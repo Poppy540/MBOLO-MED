@@ -40,4 +40,23 @@ export const frSecurite = {
   'secu.traces.liste': 'Traces du compte',
   'secu.trace.cible': 'Cible : {cible}',
   'secu.trace.source': 'Service : {source}',
+
+  // Couper un compte compromis
+  'secu.couper.titre': 'Couper un compte compromis',
+  'secu.couper.avant':
+    'D’abord, désactivez le compte dans Keycloak et fermez ses sessions (plan d’incident). Sinon, il redemande un jeton et revient.',
+  'secu.couper.retirer': 'Retirer des téléconsultations en cours',
+  'secu.couper.fiche': 'Fiche du professionnel (attribut practitioner_id du compte)',
+  'secu.couper.couper': 'Marquer le compte « coupé »',
+  'secu.couper.retablir': 'Rétablir le compte',
+  'secu.couper.confirmer': 'Confirmer',
+  'secu.couper.annuler': 'Annuler',
+  'secu.couper.retire': {
+    one: 'Compte retiré de {nombre} téléconsultation en cours.',
+    other: 'Compte retiré de {nombre} téléconsultations en cours.',
+  },
+  'secu.couper.coupe':
+    'Compte coupé : le professionnel est retiré de l’annuaire et ses rendez-vous à venir sont à reprendre par l’équipe d’assistance.',
+  'secu.couper.retabli': 'Compte rétabli : le professionnel revient dans l’annuaire.',
+  'secu.couper.pasCoupe': 'Ce compte n’était pas coupé : rien n’a changé.',
 } as const satisfies Catalogue;

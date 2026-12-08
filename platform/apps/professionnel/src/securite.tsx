@@ -4,7 +4,11 @@
 //   accordé ou refusé, urgence et motif).
 // - Traces d'un compte depuis 1 h, 24 h, 7 j ou 30 j : ce qu'il a demandé et obtenu, et les dossiers
 //   obtenus. Seules des références sont affichées, jamais le contenu d'un dossier.
-// Le service `identite` décide et trace chaque consultation. Chargé à la demande.
+// - Couper un compte compromis (écarts E2 et E5) : le retirer des téléconsultations en cours
+//   (identifiant Keycloak) et marquer « coupé » le compte d'un professionnel (identifiant de sa
+//   fiche), ou le rétablir. Chaque action demande une confirmation ; le compte doit d'abord être
+//   désactivé dans Keycloak (plan d'incident).
+// Les services `identite` et `teleconsultation` décident et tracent. Chargé à la demande.
 import { useEffect, useState } from 'preact/hooks';
 import { appelReseau, creerTraducteur } from '@mbolo/client-web';
 import { CONFIG } from './config.js';
@@ -54,6 +58,28 @@ async function lire<T>(jeton: string, chemin: string): Promise<T> {
     });
   } catch (e) {
     // Réseau coupé ou trop lent (délai dépassé) : message simple d'`appelReseau`.
+    throw new ErreurSecurite((e as Error).message);
+  }
+  if (!r.ok) {
+    const e = (await r.json().catch(() => ({}))) as { erreur?: string };
+    throw new ErreurSecurite(e.erreur ?? t('secu.indisponible'));
+  }
+  return (await r.json()) as T;
+}
+
+/** Action du responsable sécurité dans le service `teleconsultation` (plan d'incident). */
+async function agir<T>(jeton: string, chemin: string, corps?: unknown): Promise<T> {
+  let r: Response;
+  try {
+    r = await appelReseau(`${CONFIG.api}${chemin}`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${jeton}`,
+        ...(corps !== undefined ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(corps !== undefined ? { body: JSON.stringify(corps) } : {}),
+    });
+  } catch (e) {
     throw new ErreurSecurite((e as Error).message);
   }
   if (!r.ok) {
@@ -236,6 +262,95 @@ export function Securite(p: {
           )}
         </>
       )}
+
+      <CouperCompte jeton={p.jeton} compte={compte} signaler={p.signaler} />
     </section>
+  );
+}
+
+type Action = 'retrait' | 'coupure' | 'retablissement';
+
+/**
+ * Couper un compte compromis. Le compte Keycloak sert au retrait des téléconsultations ; la fiche
+ * du professionnel (attribut `practitioner_id` du compte dans Keycloak) sert à la marque « coupé ».
+ * Deux clics pour chaque action : on choisit, puis on confirme.
+ */
+function CouperCompte(p: { jeton: string; compte: string; signaler: (m?: string) => void }) {
+  const [sujet, setSujet] = useState(p.compte);
+  const [fiche, setFiche] = useState('');
+  const [choix, setChoix] = useState<Action>();
+  // Le compte choisi dans les traces est repris ici, prêt à être retiré des téléconsultations.
+  useEffect(() => setSujet(p.compte), [p.compte]);
+
+  const valide = (v: string) => /^[A-Za-z0-9\-.]{1,64}$/.test(v.trim());
+  const confirmer = async () => {
+    const action = choix;
+    setChoix(undefined);
+    try {
+      if (action === 'retrait') {
+        const r = await agir<{ salles: number }>(p.jeton, '/securite/retrait-salles', {
+          sujet: sujet.trim(),
+        });
+        p.signaler(t('secu.couper.retire', { nombre: r.salles }));
+      } else if (action === 'coupure') {
+        await agir(
+          p.jeton,
+          `/securite/professionnels/${encodeURIComponent(fiche.trim())}/compte-coupe`,
+        );
+        p.signaler(t('secu.couper.coupe'));
+      } else if (action === 'retablissement') {
+        const r = await agir<{ retabli: boolean }>(
+          p.jeton,
+          `/securite/professionnels/${encodeURIComponent(fiche.trim())}/retablissement`,
+        );
+        p.signaler(t(r.retabli ? 'secu.couper.retabli' : 'secu.couper.pasCoupe'));
+      }
+    } catch (e) {
+      p.signaler((e as Error).message);
+    }
+  };
+
+  const boutons = (action: Action, libelle: Parameters<typeof t>[0], actif: boolean) =>
+    choix === action ? (
+      <div class="actions">
+        <button class="principal" onClick={() => void confirmer()}>
+          {t('secu.couper.confirmer')}
+        </button>
+        <button onClick={() => setChoix(undefined)}>{t('secu.couper.annuler')}</button>
+      </div>
+    ) : (
+      <button disabled={!actif} onClick={() => setChoix(action)}>
+        {t(libelle)}
+      </button>
+    );
+
+  return (
+    <>
+      <h3>{t('secu.couper.titre')}</h3>
+      <p>{t('secu.couper.avant')}</p>
+      <label>
+        {t('secu.traces.compte')}
+        <input
+          name="compte-retrait"
+          value={sujet}
+          autocomplete="off"
+          onInput={(e) => setSujet((e.target as HTMLInputElement).value)}
+        />
+      </label>
+      <div class="actions">{boutons('retrait', 'secu.couper.retirer', valide(sujet))}</div>
+      <label>
+        {t('secu.couper.fiche')}
+        <input
+          name="fiche"
+          value={fiche}
+          autocomplete="off"
+          onInput={(e) => setFiche((e.target as HTMLInputElement).value)}
+        />
+      </label>
+      <div class="actions">
+        {boutons('coupure', 'secu.couper.couper', valide(fiche))}
+        {boutons('retablissement', 'secu.couper.retablir', valide(fiche))}
+      </div>
+    </>
   );
 }
