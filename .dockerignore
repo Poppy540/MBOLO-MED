@@ -1,0 +1,18 @@
+# Contexte de construction des images de recette : jamais de secret, ni de dépendance ou de
+# construction locale (tout est refait dans l'image).
+**/node_modules
+**/dist
+**/.vite
+**/coverage
+**/.features-gen
+**/test-results
+**/playwright-report
+**/target
+.git
+secrets/local
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
