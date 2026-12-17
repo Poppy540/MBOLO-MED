@@ -1,0 +1,49 @@
+# Images des services pour l'environnement de recette (données FICTIVES, aucun secret dans l'image).
+# Chaque service est construit avec `deploiement/recette/Dockerfile.service`, puis on vérifie que
+# l'image charge son code et ses dépendances de production, sous un utilisateur non root.
+# Rien n'est publié : les images restent sur le runner.
+name: Images de recette
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    name: Image ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - consultation
+          - documents
+          - identite
+          - invitations
+          - notifications
+          - paiement
+          - passerelle-fhir
+          - teleconsultation
+    steps:
+      - uses: actions/checkout@v7
+      - name: Construire l'image
+        run: >-
+          docker build -f deploiement/recette/Dockerfile.service
+          --build-arg SERVICE=${{ matrix.service }}
+          -t mbolo-${{ matrix.service }}:recette .
+      - name: Vérifier l'image (code chargé, utilisateur non root, aucun fichier sensible)
+        run: |
+          IMAGE=mbolo-${{ matrix.service }}:recette
+          docker run --rm "$IMAGE" node --input-type=module -e "await import('/service/dist/index.js'); console.log('code chargé')"
+          test "$(docker run --rm "$IMAGE" id -un)" = node
+          # Aucune clé ni fichier .env dans le code livré (les secrets arrivent par l'environnement).
+          test -z "$(docker run --rm "$IMAGE" find /service \( -name '*.pem' -o -name '*.key' -o -name '.env*' \) -print)"
+          docker image ls "$IMAGE" --format 'Taille : {{.Size}}'
