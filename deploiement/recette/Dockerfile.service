@@ -1,0 +1,30 @@
+# Image d'un service Node de Mbolo Santé pour l'environnement de recette (données FICTIVES).
+# Un seul Dockerfile pour les 8 services : le service est choisi au build.
+#   docker build -f deploiement/recette/Dockerfile.service --build-arg SERVICE=teleconsultation .
+# Étape 1 : installation et construction du service et de ses paquets internes seulement.
+# Étape 2 : `pnpm deploy --prod` (dépendances de production, sans le reste du dépôt), utilisateur
+# non root, aucun secret dans l'image (tout arrive par l'environnement au démarrage).
+ARG NODE_IMAGE=node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+
+FROM ${NODE_IMAGE} AS construction
+ARG SERVICE
+RUN test -n "$SERVICE" || (echo "SERVICE est obligatoire (ex. teleconsultation)." >&2 && exit 1)
+ENV CI=true
+WORKDIR /depot
+# pnpm à la version épinglée par `packageManager` (corepack, empreinte vérifiée).
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY platform ./platform
+RUN pnpm install --frozen-lockfile --filter "@mbolo/${SERVICE}..." \
+ && pnpm --filter "@mbolo/${SERVICE}..." build \
+ && pnpm --filter "@mbolo/${SERVICE}" deploy --legacy --prod /service
+
+FROM ${NODE_IMAGE}
+ARG SERVICE
+ENV NODE_ENV=production
+WORKDIR /service
+COPY --from=construction --chown=node:node /service ./
+USER node
+LABEL org.opencontainers.image.title="mbolo-${SERVICE}" \
+      org.opencontainers.image.description="Service ${SERVICE} de Mbolo Santé (recette, données fictives)"
+CMD ["node", "dist/main.js"]
