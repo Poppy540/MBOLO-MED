@@ -1,0 +1,32 @@
+# Proxy HTTPS de la recette (données FICTIVES) : Caddy sert les deux applications web construites
+# et relaie leurs API, Keycloak et LiveKit, sous un seul point d'entrée (Caddyfile).
+#   docker build -f deploiement/recette/Dockerfile.web --build-arg DOMAINE=mbolo-recette.localhost .
+# Les adresses de Keycloak et de la visio sont inscrites dans les applications à la construction
+# (variables VITE_*, publiques) : changer de domaine impose de reconstruire l'image.
+ARG NODE_IMAGE=node:22.23.5-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb
+ARG CADDY_IMAGE=caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
+
+FROM ${NODE_IMAGE} AS construction
+ARG DOMAINE=mbolo-recette.localhost
+# Paramètres du pays (publics) : valeurs du Gabon, pays test, par défaut [FICTIF] en recette.
+ARG VITE_NUMEROS_SECOURS=""
+ARG VITE_LANGUES="fr:Français"
+ENV CI=true \
+    VITE_KEYCLOAK_ISSUER=https://auth.${DOMAINE}/realms/mbolo \
+    VITE_WEBRTC_URL=wss://visio.${DOMAINE} \
+    VITE_NUMEROS_SECOURS=${VITE_NUMEROS_SECOURS} \
+    VITE_LANGUES=${VITE_LANGUES}
+WORKDIR /depot
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY platform ./platform
+# `pnpm build` de chaque application contrôle aussi son budget de poids (faible débit).
+RUN pnpm install --frozen-lockfile --filter "@mbolo/app-patient..." --filter "@mbolo/app-professionnel..." \
+ && pnpm --filter "@mbolo/app-patient..." --filter "@mbolo/app-professionnel..." build
+
+FROM ${CADDY_IMAGE}
+COPY --from=construction /depot/platform/apps/patient/dist /srv/patient
+COPY --from=construction /depot/platform/apps/professionnel/dist /srv/pro
+COPY deploiement/recette/Caddyfile /etc/caddy/Caddyfile
+LABEL org.opencontainers.image.title="mbolo-web" \
+      org.opencontainers.image.description="Proxy HTTPS et applications web de Mbolo Santé (recette, données fictives)"

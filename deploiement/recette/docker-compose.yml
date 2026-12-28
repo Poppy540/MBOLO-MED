@@ -1,14 +1,18 @@
 # Pile de recette de Mbolo Santé — DONNÉES FICTIVES UNIQUEMENT, fournisseurs simulés (SMS, paiement).
 # Ce n'est pas la production (MBOLO_ENV=recette : traité comme le développement par les services).
 #
-# Premier lancement (secrets tirés au hasard, écrits hors du dépôt, jamais suivis par Git) :
-#   bash deploiement/recette/generer-secrets.sh ~/.mbolo-recette
-#   MBOLO_RECETTE_SECRETS=~/.mbolo-recette docker compose -f deploiement/recette/docker-compose.yml up -d --build
+# Premier lancement (secrets et certificat tirés au hasard, écrits hors du dépôt, jamais suivis par Git) :
+#   bash deploiement/recette/generer-secrets.sh ~/.mbolo-recette [domaine]
+#   MBOLO_RECETTE_SECRETS=~/.mbolo-recette [MBOLO_RECETTE_DOMAINE=<domaine>] \
+#     docker compose -f deploiement/recette/docker-compose.yml up -d --build
+# Domaine par défaut : mbolo-recette.localhost (Chrome le résout vers la machine locale) ; il doit
+# être le même que celui du certificat. Applications : https://patient.<domaine>, https://pro.<domaine>.
 #
-# Réseaux : `interne` (sans accès à Internet) relie tout ; seuls Keycloak, Unleash et LiveKit sont
-# aussi sur `exposition`, pour leurs ports publiés sur la machine locale (consoles d'administration)
-# ou l'adresse de liaison choisie (médias WebRTC). Les applications web et le proxy HTTPS public
-# arrivent à l'étape 3 (README.md).
+# Réseaux : `interne` (sans accès à Internet) relie tout ; le proxy HTTPS (`web`), Keycloak, Unleash
+# et LiveKit sont aussi sur `exposition`, pour leurs ports publiés : 443 et 80 et médias WebRTC sur
+# l'adresse de liaison choisie (MBOLO_RECETTE_IP_LIAISON, machine locale par défaut), consoles
+# d'administration sur la machine locale seulement. Sur le réseau interne, les adresses publiques
+# (auth., visio.…) mènent au proxy : services et navigateurs voient le même émetteur des jetons.
 #
 # Chaque conteneur ne reçoit que ses propres secrets (un fichier d'environnement par conteneur).
 # Images épinglées par empreinte, sauf Keycloak (quay.io), épinglé à sa version exacte.
@@ -18,6 +22,9 @@ name: mbolo-recette
 x-service: &service
   restart: unless-stopped
   networks: [interne]
+  volumes:
+    # Autorité de recette (publique) : les services font confiance au certificat du proxy.
+    - ${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/ca.pem:/etc/mbolo/ca.pem:ro
   healthcheck:
     # Images Node sans curl : la sonde /sante est appelée par Node lui-même.
     test:
@@ -31,9 +38,9 @@ x-service: &service
 
 x-env-commun: &env-commun
   MBOLO_ENV: recette
-  # Émetteur des jetons : même adresse pour les navigateurs et les services. À l'étape 3, celle du
-  # proxy public (MBOLO_RECETTE_KEYCLOAK_URL) ; d'ici là, le nom interne de Keycloak.
-  KEYCLOAK_ISSUER: ${MBOLO_RECETTE_KEYCLOAK_URL:-http://keycloak:8080}/realms/mbolo
+  # Émetteur des jetons : l'adresse publique de Keycloak, la même pour les navigateurs et les services.
+  KEYCLOAK_ISSUER: https://auth.${MBOLO_RECETTE_DOMAINE:-mbolo-recette.localhost}/realms/mbolo
+  NODE_EXTRA_CA_CERTS: /etc/mbolo/ca.pem
   UNLEASH_API_URL: http://unleash:4242/api
 
 services:
@@ -98,10 +105,16 @@ services:
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: keycloak
       KC_HTTP_ENABLED: "true"
-      KC_HOSTNAME: ${MBOLO_RECETTE_KEYCLOAK_URL:-http://keycloak:8080}
+      KC_HOSTNAME: https://auth.${MBOLO_RECETTE_DOMAINE:-mbolo-recette.localhost}
       KC_HOSTNAME_ADMIN: http://127.0.0.1:8081
+      # Derrière le proxy : schéma et adresse du client lus dans les en-têtes X-Forwarded-*.
+      KC_PROXY_HEADERS: xforwarded
+      # Retours de connexion des deux applications (royaume, ${…} remplacés à l'import).
+      MBOLO_URL_APP_PATIENT: https://patient.${MBOLO_RECETTE_DOMAINE:-mbolo-recette.localhost}
+      MBOLO_URL_APP_PRO: https://pro.${MBOLO_RECETTE_DOMAINE:-mbolo-recette.localhost}
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      # Revue ASVS n°1 (C5) : « external » tant que la recette n'a pas son proxy HTTPS (étape 3).
+      # Revue ASVS n°1 (C5) : « external » (HTTPS exigé hors réseau privé) ; la console
+      # d'administration reste en HTTP sur la machine locale.
       MBOLO_KEYCLOAK_SSL_REQUIRED: ${MBOLO_KEYCLOAK_SSL_REQUIRED:-external}
       # Extension Mbolo Santé : services joints par leur nom sur le réseau interne.
       KC_SPI_FORM_ACTION_MBOLO_CODE_INVITATION_INVITATIONS_URL: http://invitations:3006/
@@ -167,6 +180,41 @@ services:
     volumes:
       - ./livekit.yaml:/etc/livekit.yaml:ro
 
+  web:
+    # Proxy HTTPS (Caddy) : applications web, leurs API, Keycloak et LiveKit (Caddyfile).
+    build:
+      context: ../..
+      dockerfile: deploiement/recette/Dockerfile.web
+      args:
+        DOMAINE: ${MBOLO_RECETTE_DOMAINE:-mbolo-recette.localhost}
+    image: mbolo-web:recette
+    restart: unless-stopped
+    networks:
+      interne:
+        aliases:
+          - patient.${MBOLO_RECETTE_DOMAINE:-mbolo-recette.localhost}
+          - pro.${MBOLO_RECETTE_DOMAINE:-mbolo-recette.localhost}
+          - auth.${MBOLO_RECETTE_DOMAINE:-mbolo-recette.localhost}
+          - visio.${MBOLO_RECETTE_DOMAINE:-mbolo-recette.localhost}
+      exposition: {}
+    ports:
+      - "${MBOLO_RECETTE_IP_LIAISON:-127.0.0.1}:443:443"
+      - "${MBOLO_RECETTE_IP_LIAISON:-127.0.0.1}:80:80"
+    environment:
+      MBOLO_RECETTE_DOMAINE: ${MBOLO_RECETTE_DOMAINE:-mbolo-recette.localhost}
+      # Argument de la directive tls : par défaut le certificat de l'autorité de recette ; une adresse
+      # e-mail pour Let's Encrypt (vrai domaine, ports 80 et 443 joignables depuis Internet).
+      MBOLO_RECETTE_TLS: ${MBOLO_RECETTE_TLS:-/certs/recette.crt /certs/recette.key}
+    volumes:
+      - ${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/recette.crt:/certs/recette.crt:ro
+      - ${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/recette.key:/certs/recette.key:ro
+      - caddy-donnees:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
   # --- Services Mbolo Santé (Dockerfile.service) ------------------------------------------------
   passerelle-fhir:
     <<: *service
@@ -193,6 +241,8 @@ services:
       <<: *env-commun
       PORT: "3001"
       IDENTITE_HOST: 0.0.0.0
+      # Derrière le proxy : adresse du client lue dans X-Forwarded-For (limites d'appels, C3).
+      IDENTITE_TRUST_PROXY: "true"
       FHIR_BASE_URL: http://passerelle-fhir:3002/fhir
 
   notifications:
@@ -220,6 +270,8 @@ services:
       <<: *env-commun
       PORT: "3008"
       PAIEMENT_HOST: 0.0.0.0
+      # Derrière le proxy : adresse du client lue dans X-Forwarded-For (limites d'appels, C3).
+      PAIEMENT_TRUST_PROXY: "true"
       # [FICTIF] Grille du pays de test (le tableur du business plan fait foi).
       PAIEMENT_DEVISE: XAF
       PAIEMENT_PRIX: '{"generaliste":10000,"specialiste":15000}'
@@ -243,9 +295,11 @@ services:
       <<: *env-commun
       PORT: "3003"
       TELECONSULTATION_HOST: 0.0.0.0
+      # Derrière le proxy : adresse du client lue dans X-Forwarded-For (limites d'appels, C3).
+      TELECONSULTATION_TRUST_PROXY: "true"
       FHIR_BASE_URL: http://passerelle-fhir:3002/fhir
-      # Adresse donnée aux navigateurs pour rejoindre la salle ; publique à l'étape 3.
-      WEBRTC_SERVER_URL: ${MBOLO_RECETTE_WEBRTC_URL:-ws://livekit:7880}
+      # Adresse publique de la visio, donnée aux navigateurs (et utilisée pour l'API de LiveKit).
+      WEBRTC_SERVER_URL: wss://visio.${MBOLO_RECETTE_DOMAINE:-mbolo-recette.localhost}
       NOTIFICATIONS_URL: http://notifications:3004
       PAIEMENT_URL: http://paiement:3008
 
@@ -260,6 +314,8 @@ services:
       <<: *env-commun
       PORT: "3005"
       CONSULTATION_HOST: 0.0.0.0
+      # Derrière le proxy : adresse du client lue dans X-Forwarded-For (limites d'appels, C3).
+      CONSULTATION_TRUST_PROXY: "true"
       FHIR_BASE_URL: http://passerelle-fhir:3002/fhir
       IDENTITE_URL: http://identite:3001
 
@@ -276,6 +332,8 @@ services:
       <<: *env-commun
       PORT: "3006"
       INVITATIONS_HOST: 0.0.0.0
+      # Derrière le proxy : adresse du client lue dans X-Forwarded-For (limites d'appels, C3).
+      INVITATIONS_TRUST_PROXY: "true"
       # [FICTIF] Cohorte ouverte en recette (100 patients au plus par cohorte, ADR-0013).
       INVITATIONS_COHORTES: ${MBOLO_RECETTE_COHORTES:-ville-fictive}
       FHIR_BASE_URL: http://passerelle-fhir:3002/fhir
@@ -296,6 +354,8 @@ services:
       <<: *env-commun
       PORT: "3007"
       DOCUMENTS_HOST: 0.0.0.0
+      # Derrière le proxy : adresse du client lue dans X-Forwarded-For (limites d'appels, C3).
+      DOCUMENTS_TRUST_PROXY: "true"
       FHIR_BASE_URL: http://passerelle-fhir:3002/fhir
       # Compartiment créé au démarrage hors production.
       STORAGE_ENDPOINT: http://s3:8333
@@ -311,3 +371,4 @@ networks:
 volumes:
   postgres-donnees: {}
   s3-donnees: {}
+  caddy-donnees: {}

@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # Secrets de la recette (données FICTIVES) : tirés au hasard au premier lancement, écrits HORS du
 # dépôt, jamais journalisés ni suivis par Git.
-#   bash deploiement/recette/generer-secrets.sh <dossier hors du dépôt>
+#   bash deploiement/recette/generer-secrets.sh <dossier hors du dépôt> [domaine]
 # Puis : MBOLO_RECETTE_SECRETS=<dossier> docker compose -f deploiement/recette/docker-compose.yml up -d
 # Le dossier reçoit un fichier d'environnement par conteneur, avec ses seuls secrets (droits 600),
-# et la configuration du stockage S3. Un dossier déjà rempli n'est jamais écrasé : changer un secret
-# (rotation) se fait à la main, conteneur par conteneur.
+# la configuration du stockage S3, et le certificat HTTPS du proxy pour le domaine (par défaut
+# mbolo-recette.localhost) : une autorité de recette (ca.pem, publique, à importer dans les
+# navigateurs de test) et le certificat de patient., pro., auth. et visio.<domaine>.
+# Rien n'est jamais écrasé : un dossier de l'étape 2 est seulement complété par le certificat ;
+# changer un secret ou le domaine (rotation) se fait à la main.
 set -euo pipefail
 
 DOSSIER="${1:-}"
+DOMAINE="${2:-mbolo-recette.localhost}"
 if [[ -z "$DOSSIER" ]]; then
-  echo "Usage : $0 <dossier hors du dépôt>" >&2
+  echo "Usage : $0 <dossier hors du dépôt> [domaine]" >&2
   exit 1
 fi
 RACINE="$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null || true)"
@@ -19,8 +23,16 @@ if [[ -n "$RACINE" && "$CIBLE/" == "$RACINE/"* ]]; then
   echo "Refusé : le dossier des secrets doit être hors du dépôt." >&2
   exit 1
 fi
-if [[ -e "$CIBLE/postgres.env" ]]; then
-  echo "Refusé : des secrets existent déjà dans $CIBLE (aucun n'est écrasé)." >&2
+if [[ ! "$DOMAINE" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
+  echo "Refusé : domaine invalide ($DOMAINE)." >&2
+  exit 1
+fi
+SECRETS_PRESENTS=0
+CERTIFICAT_PRESENT=0
+[[ -e "$CIBLE/postgres.env" ]] && SECRETS_PRESENTS=1
+[[ -e "$CIBLE/recette.crt" ]] && CERTIFICAT_PRESENT=1
+if [[ $SECRETS_PRESENTS == 1 && $CERTIFICAT_PRESENT == 1 ]]; then
+  echo "Refusé : secrets et certificat existent déjà dans $CIBLE (rien n'est écrasé)." >&2
   exit 1
 fi
 
@@ -31,6 +43,8 @@ TRAVAIL="$(mktemp -d)"
 trap 'rm -f "$TRAVAIL"/* && rmdir "$TRAVAIL"' EXIT
 
 hex() { openssl rand -hex "$1"; }
+
+if [[ $SECRETS_PRESENTS == 0 ]]; then
 
 MDP_POSTGRES="$(hex 24)"
 MDP_MIGRATION="$(hex 24)"
@@ -133,5 +147,24 @@ printf '{"identities":[{"name":"mbolo-documents","credentials":[{"accessKey":"%s
 # Lu par le conteneur S3 (montage en lecture seule) ; le dossier, lui, reste en 700.
 chmod 644 "$CIBLE/s3.json"
 
-echo "Secrets de la recette écrits dans $CIBLE (hors du dépôt, droits 600)."
+fi
+
+# Certificat HTTPS du proxy (étape 3) : autorité de recette (10 ans) et certificat du domaine
+# (1 an). La clé de l'autorité ne sert qu'à signer ici et n'est pas gardée.
+if [[ $CERTIFICAT_PRESENT == 0 ]]; then
+  openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=Autorite de recette Mbolo Sante [FICTIF]" \
+    -keyout "$TRAVAIL/ca.key" -out "$CIBLE/ca.pem" 2> /dev/null
+  printf 'subjectAltName=DNS:patient.%s,DNS:pro.%s,DNS:auth.%s,DNS:visio.%s\nextendedKeyUsage=serverAuth\n' \
+    "$DOMAINE" "$DOMAINE" "$DOMAINE" "$DOMAINE" > "$TRAVAIL/ext"
+  openssl req -newkey rsa:2048 -nodes -subj "/CN=auth.$DOMAINE" \
+    -keyout "$CIBLE/recette.key" -out "$TRAVAIL/csr" 2> /dev/null
+  openssl x509 -req -in "$TRAVAIL/csr" -CA "$CIBLE/ca.pem" -CAkey "$TRAVAIL/ca.key" -CAcreateserial \
+    -CAserial "$TRAVAIL/serial" -days 365 -extfile "$TRAVAIL/ext" -out "$CIBLE/recette.crt" 2> /dev/null
+  printf '%s\n' "$DOMAINE" > "$CIBLE/domaine"
+  chmod 600 "$CIBLE/recette.key"
+  # Publics : lus par le proxy et par les services (NODE_EXTRA_CA_CERTS) ; le dossier reste en 700.
+  chmod 644 "$CIBLE/ca.pem" "$CIBLE/recette.crt" "$CIBLE/domaine"
+fi
+
+echo "Secrets de la recette écrits dans $CIBLE (hors du dépôt, droits 600), domaine $(cat "$CIBLE/domaine" 2>/dev/null || echo "$DOMAINE")."
 echo "Mot de passe administrateur Keycloak : dans keycloak.env (KC_BOOTSTRAP_ADMIN_PASSWORD)."
