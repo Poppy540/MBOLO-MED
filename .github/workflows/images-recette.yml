@@ -93,6 +93,19 @@ jobs:
             echo "$S : clés de Keycloak lues"
           done
           $COMPOSE ps --format 'table {{.Service}}\t{{.Status}}'
+      - name: Feature flags de la recette (catalogue, dépendances, retour arrière)
+        run: |
+          F="bash deploiement/recette/drapeaux.sh"
+          $F declarer
+          $F etat | grep -E '^teleconsultation\.video +désactivé'
+          # Dépendance inactive : refus, rien n'est écrit.
+          if $F activer facturation.recus --pourcentage 100; then echo "activation acceptée à tort" >&2; exit 1; fi
+          $F activer paiement.mobile-money --comptes compte-fictif-recette
+          $F activer facturation.recus --pourcentage 100
+          $F etat | grep -E '^facturation\.recus +ACTIF'
+          # Retour arrière : le dépendant est désactivé d'abord.
+          $F desactiver paiement.mobile-money | grep -F 'facturation.recus, paiement.mobile-money'
+          $F etat | grep -E '^facturation\.recus +désactivé'
       - name: Journaux en cas d'échec (sans les secrets, jamais journalisés par les services)
         if: failure()
         run: |

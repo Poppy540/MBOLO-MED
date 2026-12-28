@@ -32,5 +32,21 @@
 | Environnement | Qui modifie                                                    | Jeton des services                         |
 | ------------- | -------------------------------------------------------------- | ------------------------------------------ |
 | `development` | Équipe technique ; tests e2e (jeton d'administration éphémère) | `UNLEASH_BACKEND_TOKEN` (évaluation seule) |
-| `recette`     | Équipe technique                                               | idem                                       |
+| `recette`     | Équipe technique, par `deploiement/recette/drapeaux.sh` (règles du catalogue appliquées) | idem                                       |
 | `production`  | Humains habilités uniquement ; l'Agent 6 en lecture seule      | idem                                       |
+
+## Recette
+
+La pile de recette (`deploiement/recette/`) a son propre Unleash ; son environnement `development`
+tient lieu d'environnement `recette` (jeton des services `default:development.…`, généré avec les
+secrets). Une personne habilitée y gère les flags avec `deploiement/recette/drapeaux.sh` :
+
+- `declarer` : crée dans Unleash les flags du catalogue absents, **désactivés** ;
+- `activer <flag> --comptes <sujets>` (cohorte de comptes fictifs) ou `--pourcentage <0-100>` :
+  refusé si une dépendance est inactive ;
+- `desactiver <flag>` : **retour arrière**, les flags actifs qui en dépendent sont désactivés d'abord ;
+- `etat` : état de chaque flag, vague et dépendances.
+
+Chaque changement reste inscrit dans le journal d'Unleash. L'outil refuse de tourner avec
+`MBOLO_ENV=prod` : en production, l'activation se fait dans la console par une personne habilitée.
+Le job CI « pile » vérifie la déclaration, le refus sur dépendance inactive et le retour arrière.

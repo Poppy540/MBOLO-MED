@@ -15,7 +15,7 @@ FHIR, LiveKit, PostgreSQL, stockage S3, Unleash et les 8 services), pour :
 |---|---|---|
 | 1 | Images des 8 services (`Dockerfile.service`), construites et vérifiées en CI (`.github/workflows/images-recette.yml`) | Fait ([PR n°222](https://github.com/Poppy540/MBOLO-MED/pull/222)) |
 | 2 | `docker-compose.yml` de recette : infrastructure et services, réseau interne, secrets générés au premier lancement (jamais suivis par Git) ; démarrage complet vérifié en CI (job « pile ») | Fait ([PR n°227](https://github.com/Poppy540/MBOLO-MED/pull/227)) |
-| 3 | Proxy HTTPS unique (`web`, Caddy) : applications web, leurs API, Keycloak et LiveKit à l'adresse publique ; certificat de l'autorité de recette ou Let's Encrypt ; vérifié en CI | Cette PR |
+| 3 | Proxy HTTPS unique (`web`, Caddy) : applications web, leurs API, Keycloak et LiveKit à l'adresse publique ; certificat de l'autorité de recette ou Let's Encrypt ; vérifié en CI | Fait ([PR n°228](https://github.com/Poppy540/MBOLO-MED/pull/228)) |
 
 ## Images des services
 
@@ -85,3 +85,19 @@ docker compose -f deploiement/recette/docker-compose.yml up -d --build --wait
   pas validés.
 - **Arrêt** : `docker compose -f deploiement/recette/docker-compose.yml down` (ajouter `-v` efface les
   bases et les documents).
+
+## Feature flags
+
+Tous les flags sont désactivés au démarrage. `drapeaux.sh` applique les règles du catalogue
+(dépendances, retour arrière en cascade) ; détail dans `docs/deploiement/flags.md` (section Recette).
+
+```bash
+export MBOLO_RECETTE_SECRETS=~/.mbolo-recette
+bash deploiement/recette/drapeaux.sh declarer
+bash deploiement/recette/drapeaux.sh activer teleconsultation.video --comptes <sujet Keycloak>
+bash deploiement/recette/drapeaux.sh desactiver teleconsultation.video
+bash deploiement/recette/drapeaux.sh etat
+```
+
+Le sujet d'un compte de test se lit dans la console de Keycloak (`http://127.0.0.1:8081`, fiche de
+l'utilisateur, champ « ID »).
