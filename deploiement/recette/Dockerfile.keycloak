@@ -1,0 +1,32 @@
+# Image Keycloak de la recette (données FICTIVES) : Keycloak à la version de l'extension, extension
+# Mbolo Santé (inscription, codes SMS, récupération, activation des professionnels) et royaume
+# `mbolo`, base PostgreSQL. Aucun secret dans l'image : mot de passe administrateur, base et
+# certificats des comptes de service arrivent par l'environnement au démarrage.
+#   docker build -f deploiement/recette/Dockerfile.keycloak -t mbolo-keycloak:recette .
+# Étape 1 : compilation de l'extension (tests déjà joués par la CI, job E2E).
+# Étape 2 : `kc.sh build` (PostgreSQL, sondes de santé) pour un démarrage `--optimized`.
+ARG MAVEN_IMAGE=maven:3.9.11-eclipse-temurin-21@sha256:6fdc855a6ed81d288ca7ca37ac6ff5e9308b612485c0801d70b25a858c83d237
+# Version exacte : l'extension est compilée pour elle (pom.xml, docker-compose.yml d'identite).
+ARG KEYCLOAK_IMAGE=quay.io/keycloak/keycloak:26.8.1
+
+FROM ${MAVEN_IMAGE} AS extension
+WORKDIR /extension
+COPY platform/services/identite/keycloak-extension/pom.xml ./
+COPY platform/services/identite/keycloak-extension/src ./src
+RUN mvn -B -q -DskipTests package
+
+FROM ${KEYCLOAK_IMAGE} AS construction
+COPY --from=extension /extension/target/mbolo-keycloak-inscription.jar /opt/keycloak/providers/
+ENV KC_DB=postgres \
+    KC_HEALTH_ENABLED=true
+RUN /opt/keycloak/bin/kc.sh build
+
+FROM ${KEYCLOAK_IMAGE}
+COPY --from=construction /opt/keycloak/ /opt/keycloak/
+# Thème `mbolo` (pages légères et accessibles) fourni par l'extension ; royaume importé au premier
+# démarrage seulement (un royaume existant n'est jamais écrasé).
+COPY platform/services/identite/keycloak/realm-mbolo.json /opt/keycloak/data/import/realm-mbolo.json
+LABEL org.opencontainers.image.title="mbolo-keycloak" \
+      org.opencontainers.image.description="Keycloak de Mbolo Santé (recette, données fictives)"
+ENTRYPOINT ["/opt/keycloak/bin/kc.sh"]
+CMD ["start", "--optimized", "--import-realm"]

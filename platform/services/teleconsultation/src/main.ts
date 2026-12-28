@@ -200,5 +200,7 @@ const app = await creerServeur({
   trustProxy: env['TELECONSULTATION_TRUST_PROXY'] === 'true',
 });
 const port = Number(env['PORT'] ?? '3003');
-await app.listen({ host: '127.0.0.1', port });
+// Par défaut, seulement la machine locale ; `TELECONSULTATION_HOST` permet de joindre le service depuis un
+// autre conteneur (pile de recette, deploiement/recette).
+await app.listen({ host: env['TELECONSULTATION_HOST'] ?? '127.0.0.1', port });
 journal.info('service de téléconsultation démarré', { port });
