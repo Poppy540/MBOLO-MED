@@ -1,0 +1,1 @@
+{"root":["./src/depot-postgres.test.ts","./src/depot.ts","./src/fournisseur.ts","./src/index.ts","./src/jeton.ts","./src/main.ts","./src/paiement.test.ts","./src/recus.test.ts","./src/recus.ts","./src/releves.test.ts","./src/releves.ts","./src/remboursement.test.ts","./src/serveur.ts","./src/service.ts","./src/tarifs.ts"],"version":"5.9.3"}

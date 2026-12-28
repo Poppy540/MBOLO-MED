@@ -190,7 +190,9 @@ const app = await creerServeur({
   trustProxy: env['PAIEMENT_TRUST_PROXY'] === 'true',
 });
 const port = Number(env['PORT'] ?? '3008');
-await app.listen({ host: '127.0.0.1', port });
+// Par défaut, seulement la machine locale ; `PAIEMENT_HOST` permet de joindre le service depuis un
+// autre conteneur (pile de recette, deploiement/recette).
+await app.listen({ host: env['PAIEMENT_HOST'] ?? '127.0.0.1', port });
 journal.info('service de paiement démarré (fournisseur simulé)', {
   port,
   devise: tarifs.devise,

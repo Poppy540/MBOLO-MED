@@ -1,0 +1,313 @@
+# Pile de recette de Mbolo Santé — DONNÉES FICTIVES UNIQUEMENT, fournisseurs simulés (SMS, paiement).
+# Ce n'est pas la production (MBOLO_ENV=recette : traité comme le développement par les services).
+#
+# Premier lancement (secrets tirés au hasard, écrits hors du dépôt, jamais suivis par Git) :
+#   bash deploiement/recette/generer-secrets.sh ~/.mbolo-recette
+#   MBOLO_RECETTE_SECRETS=~/.mbolo-recette docker compose -f deploiement/recette/docker-compose.yml up -d --build
+#
+# Réseaux : `interne` (sans accès à Internet) relie tout ; seuls Keycloak, Unleash et LiveKit sont
+# aussi sur `exposition`, pour leurs ports publiés sur la machine locale (consoles d'administration)
+# ou l'adresse de liaison choisie (médias WebRTC). Les applications web et le proxy HTTPS public
+# arrivent à l'étape 3 (README.md).
+#
+# Chaque conteneur ne reçoit que ses propres secrets (un fichier d'environnement par conteneur).
+# Images épinglées par empreinte, sauf Keycloak (quay.io), épinglé à sa version exacte.
+
+name: mbolo-recette
+
+x-service: &service
+  restart: unless-stopped
+  networks: [interne]
+  healthcheck:
+    # Images Node sans curl : la sonde /sante est appelée par Node lui-même.
+    test:
+      - CMD
+      - node
+      - -e
+      - fetch('http://127.0.0.1:'+process.env.PORT+'/sante').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))
+    interval: 5s
+    timeout: 3s
+    retries: 30
+
+x-env-commun: &env-commun
+  MBOLO_ENV: recette
+  # Émetteur des jetons : même adresse pour les navigateurs et les services. À l'étape 3, celle du
+  # proxy public (MBOLO_RECETTE_KEYCLOAK_URL) ; d'ici là, le nom interne de Keycloak.
+  KEYCLOAK_ISSUER: ${MBOLO_RECETTE_KEYCLOAK_URL:-http://keycloak:8080}/realms/mbolo
+  UNLEASH_API_URL: http://unleash:4242/api
+
+services:
+  # --- Infrastructure -------------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    restart: unless-stopped
+    networks: [interne]
+    env_file: ["${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/postgres.env"]
+    volumes:
+      - postgres-donnees:/var/lib/postgresql/data
+      - ./postgres-init.sh:/docker-entrypoint-initdb.d/10-mbolo.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 3s
+      retries: 40
+
+  s3:
+    # SeaweedFS (Apache 2.0), stockage S3 des documents chiffrés (ADR-0015) ; mêmes options qu'en CI.
+    image: chrislusf/seaweedfs:4.47@sha256:ce9e796f1fe6f06968f4c04bdaf8f678dad9c8acdfef3d244133d71bfa6bf882
+    restart: unless-stopped
+    networks: [interne]
+    entrypoint: /usr/bin/weed
+    command: >-
+      server -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0
+      -volume.max=100 -master.volumeSizeLimitMB=64 -master.volumePreallocate=false
+      -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+    volumes:
+      - s3-donnees:/data
+      - ${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/s3.json:/etc/seaweedfs/s3.json:ro
+
+  hapi:
+    # Dossier médical FHIR R4 (ADR-0001), sur PostgreSQL ; joint uniquement par la passerelle.
+    image: hapiproject/hapi:v8.12.0-1@sha256:d7f38d3676900b07e8a7d3500426eaf8d90ea9ced9a6726416f080f68e230fb0
+    restart: unless-stopped
+    networks: [interne]
+    depends_on:
+      postgres: { condition: service_healthy }
+    env_file: ["${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/hapi.env"]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/hapi
+      SPRING_DATASOURCE_USERNAME: hapi
+      SPRING_DATASOURCE_DRIVERCLASSNAME: org.postgresql.Driver
+      SPRING_JPA_PROPERTIES_HIBERNATE_DIALECT: ca.uhn.fhir.jpa.model.dialect.HapiFhirPostgresDialect
+      hapi.fhir.fhir_version: R4
+      hapi.fhir.allow_external_references: "true"
+
+  keycloak:
+    build:
+      context: ../..
+      dockerfile: deploiement/recette/Dockerfile.keycloak
+    image: mbolo-keycloak:recette
+    restart: unless-stopped
+    networks: [interne, exposition]
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports:
+      # Console d'administration, depuis la machine locale seulement.
+      - "127.0.0.1:8081:8080"
+    env_file: ["${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/keycloak.env"]
+    environment:
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME: ${MBOLO_RECETTE_KEYCLOAK_URL:-http://keycloak:8080}
+      KC_HOSTNAME_ADMIN: http://127.0.0.1:8081
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      # Revue ASVS n°1 (C5) : « external » tant que la recette n'a pas son proxy HTTPS (étape 3).
+      MBOLO_KEYCLOAK_SSL_REQUIRED: ${MBOLO_KEYCLOAK_SSL_REQUIRED:-external}
+      # Extension Mbolo Santé : services joints par leur nom sur le réseau interne.
+      KC_SPI_FORM_ACTION_MBOLO_CODE_INVITATION_INVITATIONS_URL: http://invitations:3006/
+      KC_SPI_AUTHENTICATOR_MBOLO_CODE_RECUPERATION_INVITATIONS_URL: http://invitations:3006/
+      KC_SPI_AUTHENTICATOR_MBOLO_CODE_SMS_NOTIFICATIONS_URL: http://notifications:3004/
+      KC_SPI_REQUIRED_ACTION_MBOLO_IDENTITE_PATIENT_NOTIFICATIONS_URL: http://notifications:3004/
+      KC_SPI_REQUIRED_ACTION_MBOLO_IDENTITE_PATIENT_DOSSIER_URL: http://passerelle-fhir:3002/fhir/
+      KC_SPI_REQUIRED_ACTION_MBOLO_IDENTITE_PATIENT_ENVIRONNEMENT: dev
+      KC_SPI_AUTHENTICATOR_MBOLO_ACTIVATION_PROFESSIONNEL_DOSSIER_URL: http://passerelle-fhir:3002/fhir/
+      KC_SPI_REQUIRED_ACTION_MBOLO_CHANGER_TELEPHONE_DOSSIER_URL: http://passerelle-fhir:3002/fhir/
+      KC_SPI_REQUIRED_ACTION_MBOLO_CHANGER_TELEPHONE_NOTIFICATIONS_URL: http://notifications:3004/
+      KC_SPI_REQUIRED_ACTION_MBOLO_TELEPHONE_PERDU_NOTIFICATIONS_URL: http://notifications:3004/
+      KC_SPI_REQUIRED_ACTION_MBOLO_TELEPHONE_PERDU_DOCUMENTS_URL: http://documents:3007/
+      KC_SPI_REQUIRED_ACTION_MBOLO_ACTIVER_APPLICATION_NOTIFICATIONS_URL: http://notifications:3004/
+      KC_SPI_REQUIRED_ACTION_MBOLO_RETIRER_APPLICATION_NOTIFICATIONS_URL: http://notifications:3004/
+      # [FICTIF] Système du numéro d'assurance maladie du pays de test.
+      KC_SPI_REQUIRED_ACTION_MBOLO_IDENTITE_PATIENT_IDENTIFIANT_ASSURANCE_SYSTEME: https://mbolo-sante.example/fhir/identifiant/ga/assurance-maladie
+    healthcheck:
+      # Image sans curl : requête HTTP écrite à la main sur la sonde de santé (port de gestion 9000).
+      test:
+        - CMD-SHELL
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          grep -q '200 OK' <&3
+      interval: 5s
+      timeout: 3s
+      retries: 60
+
+  unleash:
+    # Feature flags (ADR-0007) : tous désactivés par défaut ; activés par un humain habilité.
+    image: unleashorg/unleash-server:8.2.0@sha256:5020013b7a9a93c8ed3686d36b5025399714020b3fb5ef41afd84ba37a88c050
+    restart: unless-stopped
+    networks: [interne, exposition]
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports:
+      # Console d'administration, depuis la machine locale seulement.
+      - "127.0.0.1:4242:4242"
+    env_file: ["${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/unleash.env"]
+    environment:
+      DATABASE_HOST: postgres
+      DATABASE_NAME: unleash
+      DATABASE_USERNAME: unleash
+      DATABASE_SSL: "false"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4242/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 40
+
+  livekit:
+    # Visioconsultation (ADR-0011), aucun enregistrement. Médias publiés sur l'adresse de liaison
+    # (MBOLO_RECETTE_IP_LIAISON, machine locale par défaut) et annoncés à MBOLO_RECETTE_IP_PUBLIQUE.
+    image: livekit/livekit-server:v1.12.0@sha256:b1281e66e35e8f9749ffbcf0fe6ab4d40d1438aa00f36c2ea7e6975e5e261e2e
+    restart: unless-stopped
+    networks: [interne, exposition]
+    command: ["--config", "/etc/livekit.yaml", "--node-ip", "${MBOLO_RECETTE_IP_PUBLIQUE:-127.0.0.1}"]
+    ports:
+      - "${MBOLO_RECETTE_IP_LIAISON:-127.0.0.1}:7881:7881"
+      - "${MBOLO_RECETTE_IP_LIAISON:-127.0.0.1}:7882:7882/udp"
+    env_file: ["${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/livekit.env"]
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+
+  # --- Services Mbolo Santé (Dockerfile.service) ------------------------------------------------
+  passerelle-fhir:
+    <<: *service
+    build: { context: ../.., dockerfile: deploiement/recette/Dockerfile.service, args: { SERVICE: passerelle-fhir } }
+    image: mbolo-passerelle-fhir:recette
+    depends_on:
+      hapi: { condition: service_started }
+      keycloak: { condition: service_healthy }
+    environment:
+      <<: *env-commun
+      PORT: "3002"
+      PASSERELLE_HOST: 0.0.0.0
+      FHIR_AMONT_URL: http://hapi:8080/fhir
+
+  identite:
+    <<: *service
+    build: { context: ../.., dockerfile: deploiement/recette/Dockerfile.service, args: { SERVICE: identite } }
+    image: mbolo-identite:recette
+    depends_on:
+      passerelle-fhir: { condition: service_healthy }
+      unleash: { condition: service_healthy }
+    env_file: ["${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/identite.env"]
+    environment:
+      <<: *env-commun
+      PORT: "3001"
+      IDENTITE_HOST: 0.0.0.0
+      FHIR_BASE_URL: http://passerelle-fhir:3002/fhir
+
+  notifications:
+    <<: *service
+    build: { context: ../.., dockerfile: deploiement/recette/Dockerfile.service, args: { SERVICE: notifications } }
+    image: mbolo-notifications:recette
+    depends_on:
+      passerelle-fhir: { condition: service_healthy }
+    env_file: ["${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/notifications.env"]
+    environment:
+      <<: *env-commun
+      PORT: "3004"
+      NOTIFICATIONS_HOST: 0.0.0.0
+      FHIR_BASE_URL: http://passerelle-fhir:3002/fhir
+
+  paiement:
+    <<: *service
+    build: { context: ../.., dockerfile: deploiement/recette/Dockerfile.service, args: { SERVICE: paiement } }
+    image: mbolo-paiement:recette
+    depends_on:
+      postgres: { condition: service_healthy }
+      unleash: { condition: service_healthy }
+    env_file: ["${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/paiement.env"]
+    environment:
+      <<: *env-commun
+      PORT: "3008"
+      PAIEMENT_HOST: 0.0.0.0
+      # [FICTIF] Grille du pays de test (le tableur du business plan fait foi).
+      PAIEMENT_DEVISE: XAF
+      PAIEMENT_PRIX: '{"generaliste":10000,"specialiste":15000}'
+      PAIEMENT_OPERATEURS: airtel,moov
+      PAIEMENT_INDICATIF: "241"
+      # Fournisseur simulé : aucun argent réel en recette (refusé en production, ADR-0017).
+      PAIEMENT_SIMULATION: "true"
+
+  teleconsultation:
+    <<: *service
+    build: { context: ../.., dockerfile: deploiement/recette/Dockerfile.service, args: { SERVICE: teleconsultation } }
+    image: mbolo-teleconsultation:recette
+    depends_on:
+      passerelle-fhir: { condition: service_healthy }
+      notifications: { condition: service_healthy }
+      paiement: { condition: service_healthy }
+      unleash: { condition: service_healthy }
+      livekit: { condition: service_started }
+    env_file: ["${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/teleconsultation.env"]
+    environment:
+      <<: *env-commun
+      PORT: "3003"
+      TELECONSULTATION_HOST: 0.0.0.0
+      FHIR_BASE_URL: http://passerelle-fhir:3002/fhir
+      # Adresse donnée aux navigateurs pour rejoindre la salle ; publique à l'étape 3.
+      WEBRTC_SERVER_URL: ${MBOLO_RECETTE_WEBRTC_URL:-ws://livekit:7880}
+      NOTIFICATIONS_URL: http://notifications:3004
+      PAIEMENT_URL: http://paiement:3008
+
+  consultation:
+    <<: *service
+    build: { context: ../.., dockerfile: deploiement/recette/Dockerfile.service, args: { SERVICE: consultation } }
+    image: mbolo-consultation:recette
+    depends_on:
+      identite: { condition: service_healthy }
+    env_file: ["${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/consultation.env"]
+    environment:
+      <<: *env-commun
+      PORT: "3005"
+      CONSULTATION_HOST: 0.0.0.0
+      FHIR_BASE_URL: http://passerelle-fhir:3002/fhir
+      IDENTITE_URL: http://identite:3001
+
+  invitations:
+    <<: *service
+    build: { context: ../.., dockerfile: deploiement/recette/Dockerfile.service, args: { SERVICE: invitations } }
+    image: mbolo-invitations:recette
+    depends_on:
+      postgres: { condition: service_healthy }
+      identite: { condition: service_healthy }
+      notifications: { condition: service_healthy }
+    env_file: ["${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/invitations.env"]
+    environment:
+      <<: *env-commun
+      PORT: "3006"
+      INVITATIONS_HOST: 0.0.0.0
+      # [FICTIF] Cohorte ouverte en recette (100 patients au plus par cohorte, ADR-0013).
+      INVITATIONS_COHORTES: ${MBOLO_RECETTE_COHORTES:-ville-fictive}
+      FHIR_BASE_URL: http://passerelle-fhir:3002/fhir
+      IDENTITE_URL: http://identite:3001
+      NOTIFICATIONS_URL: http://notifications:3004
+
+  documents:
+    <<: *service
+    build: { context: ../.., dockerfile: deploiement/recette/Dockerfile.service, args: { SERVICE: documents } }
+    image: mbolo-documents:recette
+    depends_on:
+      postgres: { condition: service_healthy }
+      s3: { condition: service_started }
+      notifications: { condition: service_healthy }
+      invitations: { condition: service_healthy }
+    env_file: ["${MBOLO_RECETTE_SECRETS:?Lancer generer-secrets.sh puis définir MBOLO_RECETTE_SECRETS}/documents.env"]
+    environment:
+      <<: *env-commun
+      PORT: "3007"
+      DOCUMENTS_HOST: 0.0.0.0
+      FHIR_BASE_URL: http://passerelle-fhir:3002/fhir
+      # Compartiment créé au démarrage hors production.
+      STORAGE_ENDPOINT: http://s3:8333
+      STORAGE_BUCKET: mbolo-recette-documents
+      NOTIFICATIONS_URL: http://notifications:3004
+      INVITATIONS_URL: http://invitations:3006
+
+networks:
+  interne:
+    internal: true
+  exposition: {}
+
+volumes:
+  postgres-donnees: {}
+  s3-donnees: {}

@@ -89,5 +89,7 @@ const app = await creerServeur({
   journal,
 });
 const port = Number(env['PORT'] ?? '3005');
-await app.listen({ host: '127.0.0.1', port });
+// Par défaut, seulement la machine locale ; `CONSULTATION_HOST` permet de joindre le service depuis un
+// autre conteneur (pile de recette, deploiement/recette).
+await app.listen({ host: env['CONSULTATION_HOST'] ?? '127.0.0.1', port });
 journal.info('service de consultation démarré', { port });
