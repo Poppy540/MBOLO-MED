@@ -101,3 +101,25 @@ bash deploiement/recette/drapeaux.sh etat
 
 Le sujet d'un compte de test se lit dans la console de Keycloak (`http://127.0.0.1:8081`, fiche de
 l'utilisateur, champ « ID »).
+
+## Sauvegardes
+
+`sauvegarder.sh` écrit une archive chiffrée (GnuPG, AES-256, clé `sauvegarde.cle` créée par
+`generer-secrets.sh`) des 4 bases (`pg_dump`) et du stockage S3 (documents chiffrés), avec les
+empreintes SHA-256 de chaque pièce. Le stockage S3 est arrêté quelques secondes pendant la copie.
+`restaurer.sh` contrôle l'archive avant de toucher à quoi que ce soit, puis remplace les bases et le
+stockage et redémarre la pile.
+
+```bash
+bash deploiement/recette/sauvegarder.sh ~/sauvegardes-recette
+bash deploiement/recette/restaurer.sh ~/sauvegardes-recette/mbolo-recette-AAAAMMJJ-HHMMSS.tar.gpg --confirmer
+```
+
+- **Les secrets ne sont pas dans l'archive** : garder une copie du dossier `MBOLO_RECETTE_SECRETS`
+  (mots de passe des rôles, clé maître des documents, `sauvegarde.cle`) dans le coffre-fort, à part
+  des archives. Sans `sauvegarde.cle`, une archive est illisible ; sans la clé maître, les documents
+  restaurés le sont aussi.
+- La CI sauvegarde la pile, change un flag, refuse une archive altérée, restaure, puis vérifie que le
+  flag a retrouvé l'état sauvegardé (job « pile »).
+- Rien ici ne vise la production : RPO, RTO et sauvegardes de l'hébergeur restent à définir (skill
+  `continuite-reprise`).
