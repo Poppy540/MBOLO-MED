@@ -1,7 +1,8 @@
 # Images des services pour l'environnement de recette (données FICTIVES, aucun secret dans l'image).
 # Chaque service est construit avec `deploiement/recette/Dockerfile.service`, puis on vérifie que
 # l'image charge son code et ses dépendances de production, sous un utilisateur non root.
-# Rien n'est publié : les images restent sur le runner.
+# Le job « pile » démarre ensuite toute la recette (docker-compose.yml) avec des secrets tirés au
+# hasard, attend les sondes de santé, puis efface tout. Rien n'est publié : les images restent sur le runner.
 name: Images de recette
 
 on:
@@ -47,3 +48,36 @@ jobs:
           # Aucune clé ni fichier .env dans le code livré (les secrets arrivent par l'environnement).
           test -z "$(docker run --rm "$IMAGE" find /service \( -name '*.pem' -o -name '*.key' -o -name '.env*' \) -print)"
           docker image ls "$IMAGE" --format 'Taille : {{.Size}}'
+
+  pile:
+    name: Pile de recette (démarrage complet)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      COMPOSE: docker compose -f deploiement/recette/docker-compose.yml
+    steps:
+      - uses: actions/checkout@v7
+      - name: Secrets de recette (tirés au hasard, hors du dépôt, jamais affichés)
+        run: |
+          bash deploiement/recette/generer-secrets.sh "$RUNNER_TEMP/secrets-recette"
+          echo "MBOLO_RECETTE_SECRETS=$RUNNER_TEMP/secrets-recette" >> "$GITHUB_ENV"
+      - name: Fichier docker-compose valide
+        run: $COMPOSE config -q
+      - name: Construire et démarrer toute la pile (attente des sondes de santé)
+        run: $COMPOSE up -d --build --wait --wait-timeout 900
+      - name: Dossier FHIR et royaume Keycloak joignables depuis le réseau interne
+        run: |
+          attendre() { # attendre <conteneur> <url> : jusqu'à 5 min, depuis un conteneur Node du réseau.
+            timeout 300 bash -c "until $COMPOSE exec -T $1 node -e \"fetch('$2').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))\"; do sleep 5; done"
+          }
+          attendre passerelle-fhir http://hapi:8080/fhir/metadata
+          attendre identite http://keycloak:8080/realms/mbolo/.well-known/openid-configuration
+          $COMPOSE ps --format 'table {{.Service}}\t{{.Status}}'
+      - name: Journaux en cas d'échec (sans les secrets, jamais journalisés par les services)
+        if: failure()
+        run: |
+          $COMPOSE ps -a
+          $COMPOSE logs --tail 80
+      - name: Arrêter et effacer la pile
+        if: always()
+        run: $COMPOSE down -v --remove-orphans
