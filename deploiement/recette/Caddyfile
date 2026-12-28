@@ -1,0 +1,77 @@
+# Proxy HTTPS de la recette (données FICTIVES). Un seul point d'entrée, quatre adresses :
+#   patient.<domaine>  application patient et ses API (/api/<service>/…)
+#   pro.<domaine>      espace professionnel et ses API
+#   auth.<domaine>     Keycloak (royaume mbolo ; la console d'administration n'est pas exposée)
+#   visio.<domaine>    LiveKit (signalisation ; les médias passent par les ports 7881/7882)
+# Certificat : celui de l'autorité de recette (generer-secrets.sh) par défaut ; pour un vrai domaine,
+# MBOLO_RECETTE_TLS=<e-mail> (docker-compose.yml) demande un certificat Let's Encrypt (ports 80 et 443 publics).
+# En-têtes posés sur l'hébergement (revue ASVS n°1, C6) : HSTS, frame-ancestors, Referrer-Policy.
+
+{
+	admin 127.0.0.1:2019
+}
+
+(entetes) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		Content-Security-Policy "frame-ancestors 'none'"
+		Referrer-Policy "no-referrer"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+}
+
+(api) {
+	handle_path /api/{args[0]}/* {
+		reverse_proxy {args[0]}:{args[1]}
+	}
+}
+
+(application) {
+	handle {
+		root * /srv/{args[0]}
+		# Application d'une page : les adresses inconnues reviennent à index.html.
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+patient.{$MBOLO_RECETTE_DOMAINE} {
+	tls {$MBOLO_RECETTE_TLS}
+	import entetes
+	import api teleconsultation 3003
+	import api identite 3001
+	import api documents 3007
+	import api consultation 3005
+	import api invitations 3006
+	import api paiement 3008
+	import application patient
+}
+
+pro.{$MBOLO_RECETTE_DOMAINE} {
+	tls {$MBOLO_RECETTE_TLS}
+	import entetes
+	import api teleconsultation 3003
+	import api consultation 3005
+	import api documents 3007
+	import api paiement 3008
+	import api identite 3001
+	import api invitations 3006
+	import application pro
+}
+
+auth.{$MBOLO_RECETTE_DOMAINE} {
+	tls {$MBOLO_RECETTE_TLS}
+	import entetes
+	# Console d'administration : depuis la machine de recette seulement (http://127.0.0.1:8081).
+	handle /admin* {
+		respond 404
+	}
+	reverse_proxy keycloak:8080
+}
+
+visio.{$MBOLO_RECETTE_DOMAINE} {
+	tls {$MBOLO_RECETTE_TLS}
+	reverse_proxy livekit:7880
+}

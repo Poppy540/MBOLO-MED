@@ -14,8 +14,8 @@ FHIR, LiveKit, PostgreSQL, stockage S3, Unleash et les 8 services), pour :
 | Étape | Contenu | État |
 |---|---|---|
 | 1 | Images des 8 services (`Dockerfile.service`), construites et vérifiées en CI (`.github/workflows/images-recette.yml`) | Fait ([PR n°222](https://github.com/Poppy540/MBOLO-MED/pull/222)) |
-| 2 | `docker-compose.yml` de recette : infrastructure et services, réseau interne, secrets générés au premier lancement (jamais suivis par Git) ; démarrage complet vérifié en CI (job « pile ») | Cette PR |
-| 3 | Applications web et Keycloak derrière un proxy unique (HTTPS, adresse publique), LiveKit joignable des navigateurs | À faire |
+| 2 | `docker-compose.yml` de recette : infrastructure et services, réseau interne, secrets générés au premier lancement (jamais suivis par Git) ; démarrage complet vérifié en CI (job « pile ») | Fait ([PR n°227](https://github.com/Poppy540/MBOLO-MED/pull/227)) |
+| 3 | Proxy HTTPS unique (`web`, Caddy) : applications web, leurs API, Keycloak et LiveKit à l'adresse publique ; certificat de l'autorité de recette ou Let's Encrypt ; vérifié en CI | Cette PR |
 
 ## Images des services
 
@@ -41,11 +41,14 @@ docker build -f deploiement/recette/Dockerfile.service --build-arg SERVICE=telec
 ## Lancer la pile
 
 ```bash
-# 1. Premier lancement seulement : secrets tirés au hasard, écrits HORS du dépôt (droits 600).
+# 1. Premier lancement seulement : secrets et certificat tirés au hasard, écrits HORS du dépôt.
+#    Domaine facultatif (par défaut mbolo-recette.localhost, résolu par Chrome vers la machine locale).
 bash deploiement/recette/generer-secrets.sh ~/.mbolo-recette
 # 2. Construction et démarrage (attente des sondes de santé).
 export MBOLO_RECETTE_SECRETS=~/.mbolo-recette
 docker compose -f deploiement/recette/docker-compose.yml up -d --build --wait
+# 3. Navigateur : importer ~/.mbolo-recette/ca.pem comme autorité de confiance (recette seulement),
+#    puis https://patient.mbolo-recette.localhost et https://pro.mbolo-recette.localhost
 ```
 
 | Composant | Rôle | Accès |
@@ -55,18 +58,30 @@ docker compose -f deploiement/recette/docker-compose.yml up -d --build --wait
 | `hapi` | Dossier médical FHIR R4, sur PostgreSQL | Réseau interne (passerelle seulement) |
 | `keycloak` | Royaume `mbolo` et extension Mbolo Santé (`Dockerfile.keycloak`) | Console : `http://127.0.0.1:8081` |
 | `unleash` | Feature flags, tous désactivés par défaut | Console : `http://127.0.0.1:4242` |
-| `livekit` | Visioconsultation, aucun enregistrement | Médias sur `MBOLO_RECETTE_IP_LIAISON` (machine locale par défaut) |
+| `web` (Caddy) | Proxy HTTPS : applications web et leurs API (`/api/<service>`), Keycloak, LiveKit (`Dockerfile.web`, `Caddyfile`) | `https://patient.`, `pro.`, `auth.`, `visio.<domaine>` sur `MBOLO_RECETTE_IP_LIAISON` |
+| `livekit` | Visioconsultation, aucun enregistrement | Signalisation par `visio.<domaine>` ; médias sur `MBOLO_RECETTE_IP_LIAISON` (7881/tcp, 7882/udp) |
 | 8 services | `passerelle-fhir`, `identite`, `teleconsultation`, `consultation`, `notifications`, `invitations`, `documents`, `paiement` | Réseau interne |
 
 - **Secrets** : un fichier d'environnement par conteneur, avec ses seuls secrets ; le script refuse un
   dossier dans le dépôt et n'écrase jamais des secrets existants. Mot de passe administrateur de
   Keycloak et jeton d'administration d'Unleash : dans `keycloak.env` et `unleash.env`. Les valeurs
   restent visibles par `docker inspect` : la machine de recette est réservée aux personnes habilitées.
-- **Réseau** : `interne` n'a pas d'accès à Internet ; seuls Keycloak, Unleash et LiveKit publient des
-  ports, sur la machine locale. Fournisseurs simulés (SMS, paiement) : aucun message ni argent réel.
-- **Limites avant l'étape 3** : l'émetteur des jetons est le nom interne `http://keycloak:8080`
-  (`MBOLO_RECETTE_KEYCLOAK_URL`), donc aucun navigateur ne peut encore se connecter ; les applications
-  web, le proxy HTTPS et l'adresse publique de LiveKit (`MBOLO_RECETTE_WEBRTC_URL`,
-  `MBOLO_RECETTE_IP_PUBLIQUE`) arrivent à l'étape 3.
+- **Réseau** : `interne` n'a pas d'accès à Internet. Ports publiés : 443 et 80 (proxy) et médias
+  WebRTC sur `MBOLO_RECETTE_IP_LIAISON` (machine locale par défaut), consoles de Keycloak et d'Unleash
+  sur la machine locale seulement (la console de Keycloak n'est pas exposée par le proxy).
+  Fournisseurs simulés (SMS, paiement) : aucun message ni argent réel.
+- **Adresse publique** : l'émetteur des jetons est `https://auth.<domaine>/realms/mbolo`, le même pour
+  les navigateurs et les services. Sur le réseau interne, les adresses publiques mènent au proxy, et
+  les services font confiance à l'autorité de recette (`NODE_EXTRA_CA_CERTS`). Le proxy pose HSTS,
+  `frame-ancestors 'none'` et `Referrer-Policy` (revue ASVS n°1, C6).
+- **Vrai domaine (test terrain sur téléphones)** : générer les secrets avec ce domaine
+  (`generer-secrets.sh <dossier> <domaine>`), puis lancer avec `MBOLO_RECETTE_DOMAINE=<domaine>`,
+  `MBOLO_RECETTE_IP_LIAISON=0.0.0.0`, `MBOLO_RECETTE_IP_PUBLIQUE=<adresse publique>` et
+  `MBOLO_RECETTE_TLS=<e-mail>` (certificat Let's Encrypt ; DNS de `patient.`, `pro.`, `auth.` et
+  `visio.<domaine>` vers la machine, ports 80, 443, 7881/tcp et 7882/udp ouverts). Changer de domaine
+  impose de reconstruire `web` (adresses inscrites dans les applications).
+- **Pays** : les applications sont construites avec les valeurs du pays test ; numéros des secours
+  (`VITE_NUMEROS_SECOURS`, argument de `Dockerfile.web`) vides tant que le comité médical ne les a
+  pas validés.
 - **Arrêt** : `docker compose -f deploiement/recette/docker-compose.yml down` (ajouter `-v` efface les
   bases et les documents).

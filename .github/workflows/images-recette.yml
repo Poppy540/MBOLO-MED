@@ -65,13 +65,33 @@ jobs:
         run: $COMPOSE config -q
       - name: Construire et démarrer toute la pile (attente des sondes de santé)
         run: $COMPOSE up -d --build --wait --wait-timeout 900
-      - name: Dossier FHIR et royaume Keycloak joignables depuis le réseau interne
+      - name: Dossier FHIR joignable depuis le réseau interne
         run: |
-          attendre() { # attendre <conteneur> <url> : jusqu'à 5 min, depuis un conteneur Node du réseau.
-            timeout 300 bash -c "until $COMPOSE exec -T $1 node -e \"fetch('$2').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))\"; do sleep 5; done"
-          }
-          attendre passerelle-fhir http://hapi:8080/fhir/metadata
-          attendre identite http://keycloak:8080/realms/mbolo/.well-known/openid-configuration
+          timeout 300 bash -c "until $COMPOSE exec -T passerelle-fhir node -e \"fetch('http://hapi:8080/fhir/metadata').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))\"; do sleep 5; done"
+      - name: Proxy HTTPS vu d'un navigateur (certificat de l'autorité de recette)
+        run: |
+          D=mbolo-recette.localhost
+          CA="$MBOLO_RECETTE_SECRETS/ca.pem"
+          # curl vérifie le certificat avec l'autorité de recette ; les adresses mènent à 127.0.0.1.
+          appel() { curl -sS --fail-with-body --cacert "$CA" --resolve "$1.$D:443:127.0.0.1" "https://$1.$D$2"; }
+          appel patient / | grep -q '<div id="app"\|<!doctype html' && echo "application patient servie"
+          appel pro / | grep -qi '<!doctype html' && echo "espace professionnel servi"
+          # Émetteur des jetons : l'adresse publique de Keycloak.
+          test "$(appel auth /realms/mbolo/.well-known/openid-configuration | jq -r .issuer)" = "https://auth.$D/realms/mbolo"
+          # Console d'administration non exposée par le proxy.
+          test "$(curl -s -o /dev/null -w '%{http_code}' --cacert "$CA" --resolve "auth.$D:443:127.0.0.1" "https://auth.$D/admin/")" = 404
+          # API relayées, et refus sans jeton.
+          appel patient /api/teleconsultation/sante > /dev/null && echo "API relayée"
+          test "$(curl -s -o /dev/null -w '%{http_code}' --cacert "$CA" --resolve "patient.$D:443:127.0.0.1" "https://patient.$D/api/teleconsultation/rendez-vous")" = 401
+          # En-têtes posés par l'hébergement (revue ASVS n°1, C6).
+          curl -sSI --cacert "$CA" --resolve "patient.$D:443:127.0.0.1" "https://patient.$D/" | grep -qi '^strict-transport-security:'
+          appel visio / > /dev/null && echo "LiveKit joignable"
+      - name: Services confiants dans le proxy (clés de Keycloak lues à l'adresse publique)
+        run: |
+          for S in passerelle-fhir identite teleconsultation; do
+            $COMPOSE exec -T "$S" node -e "fetch('https://auth.mbolo-recette.localhost/realms/mbolo/protocol/openid-connect/certs').then(r=>process.exit(r.ok?0:1),e=>{console.error(e.cause??e);process.exit(1)})"
+            echo "$S : clés de Keycloak lues"
+          done
           $COMPOSE ps --format 'table {{.Service}}\t{{.Status}}'
       - name: Journaux en cas d'échec (sans les secrets, jamais journalisés par les services)
         if: failure()
