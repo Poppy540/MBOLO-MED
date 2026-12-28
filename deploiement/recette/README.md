@@ -85,3 +85,19 @@ docker compose -f deploiement/recette/docker-compose.yml up -d --build --wait
   pas validés.
 - **Arrêt** : `docker compose -f deploiement/recette/docker-compose.yml down` (ajouter `-v` efface les
   bases et les documents).
+
+## Feature flags
+
+Tous les flags sont désactivés au démarrage. `drapeaux.sh` applique les règles du catalogue
+(dépendances, retour arrière en cascade) ; détail dans `docs/deploiement/flags.md` (section Recette).
+
+```bash
+export MBOLO_RECETTE_SECRETS=~/.mbolo-recette
+bash deploiement/recette/drapeaux.sh declarer
+bash deploiement/recette/drapeaux.sh activer teleconsultation.video --comptes <sujet Keycloak>
+bash deploiement/recette/drapeaux.sh desactiver teleconsultation.video
+bash deploiement/recette/drapeaux.sh etat
+```
+
+Le sujet d'un compte de test se lit dans la console de Keycloak (`http://127.0.0.1:8081`, fiche de
+l'utilisateur, champ « ID »).
