@@ -15,7 +15,7 @@ FHIR, LiveKit, PostgreSQL, stockage S3, Unleash et les 8 services), pour :
 |---|---|---|
 | 1 | Images des 8 services (`Dockerfile.service`), construites et vérifiées en CI (`.github/workflows/images-recette.yml`) | Fait ([PR n°222](https://github.com/Poppy540/MBOLO-MED/pull/222)) |
 | 2 | `docker-compose.yml` de recette : infrastructure et services, réseau interne, secrets générés au premier lancement (jamais suivis par Git) ; démarrage complet vérifié en CI (job « pile ») | Fait ([PR n°227](https://github.com/Poppy540/MBOLO-MED/pull/227)) |
-| 3 | Proxy HTTPS unique (`web`, Caddy) : applications web, leurs API, Keycloak et LiveKit à l'adresse publique ; certificat de l'autorité de recette ou Let's Encrypt ; vérifié en CI | Cette PR |
+| 3 | Proxy HTTPS unique (`web`, Caddy) : applications web, leurs API, Keycloak et LiveKit à l'adresse publique ; certificat de l'autorité de recette ou Let's Encrypt ; vérifié en CI | Fait ([PR n°228](https://github.com/Poppy540/MBOLO-MED/pull/228)) |
 
 ## Images des services
 
