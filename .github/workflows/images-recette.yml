@@ -106,6 +106,26 @@ jobs:
           # Retour arrière : le dépendant est désactivé d'abord.
           $F desactiver paiement.mobile-money | grep -F 'facturation.recus, paiement.mobile-money'
           $F etat | grep -E '^facturation\.recus +désactivé'
+      - name: Sauvegarde chiffrée puis restauration (état d'Unleash retrouvé)
+        run: |
+          F="bash deploiement/recette/drapeaux.sh"
+          $F activer teleconsultation.video --pourcentage 100
+          bash deploiement/recette/sauvegarder.sh "$RUNNER_TEMP/sauvegardes"
+          ARCHIVE="$(ls "$RUNNER_TEMP"/sauvegardes/*.tar.gpg)"
+          # Chiffrée : ni texte SQL ni nom de table lisible dans l'archive.
+          if grep -aq 'CREATE TABLE' "$ARCHIVE"; then echo "sauvegarde non chiffrée" >&2; exit 1; fi
+          # Une archive altérée est refusée avant tout arrêt.
+          cp "$ARCHIVE" "$RUNNER_TEMP/alteree.tar.gpg"
+          printf 'x' | dd of="$RUNNER_TEMP/alteree.tar.gpg" bs=1 seek=200 conv=notrunc status=none
+          if bash deploiement/recette/restaurer.sh "$RUNNER_TEMP/alteree.tar.gpg" --confirmer; then
+            echo "archive altérée acceptée" >&2; exit 1
+          fi
+          # Changement après la sauvegarde, puis restauration : l'état sauvegardé revient.
+          $F desactiver teleconsultation.video
+          $F etat | grep -E '^teleconsultation\.video +désactivé'
+          bash deploiement/recette/restaurer.sh "$ARCHIVE" --confirmer
+          $F etat | grep -E '^teleconsultation\.video +ACTIF'
+          $COMPOSE ps --format 'table {{.Service}}\t{{.Status}}'
       - name: Journaux en cas d'échec (sans les secrets, jamais journalisés par les services)
         if: failure()
         run: |

@@ -7,8 +7,10 @@
 # la configuration du stockage S3, et le certificat HTTPS du proxy pour le domaine (par défaut
 # mbolo-recette.localhost) : une autorité de recette (ca.pem, publique, à importer dans les
 # navigateurs de test) et le certificat de patient., pro., auth. et visio.<domaine>.
-# Rien n'est jamais écrasé : un dossier de l'étape 2 est seulement complété par le certificat ;
-# changer un secret ou le domaine (rotation) se fait à la main.
+# Il reçoit aussi la clé des sauvegardes chiffrées (sauvegarde.cle, sauvegarder.sh), à garder en
+# lieu sûr À PART des sauvegardes.
+# Rien n'est jamais écrasé : un dossier existant est seulement complété (certificat, clé des
+# sauvegardes) ; changer un secret ou le domaine (rotation) se fait à la main.
 set -euo pipefail
 
 DOSSIER="${1:-}"
@@ -29,10 +31,12 @@ if [[ ! "$DOMAINE" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]; then
 fi
 SECRETS_PRESENTS=0
 CERTIFICAT_PRESENT=0
+CLE_SAUVEGARDE_PRESENTE=0
 [[ -e "$CIBLE/postgres.env" ]] && SECRETS_PRESENTS=1
 [[ -e "$CIBLE/recette.crt" ]] && CERTIFICAT_PRESENT=1
-if [[ $SECRETS_PRESENTS == 1 && $CERTIFICAT_PRESENT == 1 ]]; then
-  echo "Refusé : secrets et certificat existent déjà dans $CIBLE (rien n'est écrasé)." >&2
+[[ -e "$CIBLE/sauvegarde.cle" ]] && CLE_SAUVEGARDE_PRESENTE=1
+if [[ $SECRETS_PRESENTS == 1 && $CERTIFICAT_PRESENT == 1 && $CLE_SAUVEGARDE_PRESENTE == 1 ]]; then
+  echo "Refusé : secrets, certificat et clé des sauvegardes existent déjà dans $CIBLE (rien n'est écrasé)." >&2
   exit 1
 fi
 
@@ -164,6 +168,12 @@ if [[ $CERTIFICAT_PRESENT == 0 ]]; then
   chmod 600 "$CIBLE/recette.key"
   # Publics : lus par le proxy et par les services (NODE_EXTRA_CA_CERTS) ; le dossier reste en 700.
   chmod 644 "$CIBLE/ca.pem" "$CIBLE/recette.crt" "$CIBLE/domaine"
+fi
+
+# Clé des sauvegardes chiffrées (phrase de passe de 64 caractères hexadécimaux, sauvegarder.sh).
+if [[ $CLE_SAUVEGARDE_PRESENTE == 0 ]]; then
+  hex 32 > "$CIBLE/sauvegarde.cle"
+  chmod 600 "$CIBLE/sauvegarde.cle"
 fi
 
 echo "Secrets de la recette écrits dans $CIBLE (hors du dépôt, droits 600), domaine $(cat "$CIBLE/domaine" 2>/dev/null || echo "$DOMAINE")."
